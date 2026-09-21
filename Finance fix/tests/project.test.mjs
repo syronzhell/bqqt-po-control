@@ -1,0 +1,92 @@
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import test from "node:test";
+
+const read = (path) => fs.readFileSync(new URL(`../${path}`, import.meta.url), "utf8");
+
+test("Vercel environment contract is complete", () => {
+  const env = read(".env.example");
+  for (const key of ["ADMIN_USERNAME", "ADMIN_PASSWORD", "SESSION_SECRET", "APPS_SCRIPT_URL", "APPS_SCRIPT_SECRET"]) {
+    assert.match(env, new RegExp(`^${key}=`, "m"));
+  }
+});
+
+test("Apps Script exposes all CMS actions", () => {
+  const code = read("google-apps-script/Code.gs");
+  for (const action of ["snapshot", "registerSources", "createBatch", "saveManualOrder", "updateOrder", "saveFinance", "previewFinanceImport", "importLegacyFinance", "setBatchStatus"]) {
+    assert.match(code, new RegExp(`case \\\"${action}\\\"`));
+  }
+  assert.match(code, /CMS_SHARED_SECRET/);
+  assert.match(code, /setDestination\(FormApp\.DestinationType\.SPREADSHEET/);
+});
+
+test("legacy workbooks stay read only", () => {
+  const code = read("google-apps-script/Code.gs");
+  assert.match(code, /LEGACY_READ_ONLY/);
+  assert.doesNotMatch(code, /ensureFinanceBatchColumn_/);
+  assert.doesNotMatch(code, /prepareCopiedWorkbook_/);
+  assert.doesNotMatch(code, /sheetTemplateId/);
+  assert.doesNotMatch(code, /FINANCE_ID/);
+  assert.doesNotMatch(code, /readLegacyFinance_/);
+  assert.match(code, /SpreadsheetApp\.create\("BQQT PO Master"\)/);
+  assert.match(code, /getRichTextValues\(\)/);
+  assert.match(code, /function richTextLink_/);
+});
+
+test("Batch 4 corrections are stored as safe overrides", () => {
+  const code = read("google-apps-script/Code.gs");
+  assert.match(code, /CMS_ORDER_OVERRIDES/);
+  assert.match(code, /function saveOrderOverride_/);
+  assert.match(code, /function applyOrderOverrides_/);
+  assert.match(code, /case "updateOrder": result = updateOrder_/);
+});
+
+test("finance is manual-only and stored in Master", () => {
+  const code = read("google-apps-script/Code.gs");
+  const page = read("app/page.tsx");
+  const types = read("lib/types.ts");
+  assert.match(code, /function readMasterFinance_/);
+  assert.match(code, /manual-only/i);
+  assert.match(page, /Keuangan manual/i);
+  assert.doesNotMatch(types, /financeSheetUrl/);
+});
+
+test("legacy finance import reads all rows once without changing source", () => {
+  const code = read("google-apps-script/Code.gs");
+  const page = read("app/page.tsx");
+  assert.match(code, /function readLegacyFinanceImport_/);
+  assert.match(code, /existing\[item\.id\]/);
+  assert.match(code, /FIN-IMPORT-/);
+  assert.match(page, /Import semua transaksi lama/);
+  assert.match(page, /Historis 1–3/);
+  assert.match(page, /Preview transaksi/);
+});
+
+test("public Form links are rejected with a clear editor-link instruction", () => {
+  const code = read("google-apps-script/Code.gs");
+  const page = read("app/page.tsx");
+  assert.match(code, /function resolveEditableFormId_/);
+  assert.match(code, /Jangan pakai forms\.gle/);
+  assert.doesNotMatch(page, /defaultValue="https:\/\/forms\.gle/);
+});
+
+test("manual orders support repeated item rows", () => {
+  const page = read("app/page.tsx");
+  const code = read("google-apps-script/Code.gs");
+  assert.match(page, /Tambah artikel/);
+  assert.match(page, /products\.map/);
+  assert.match(code, /CMS_ORDER_ITEMS/);
+  assert.match(code, /replaceItems_/);
+});
+
+test("Buyer identities from source workbooks are not embedded", () => {
+  const source = [read("app/page.tsx"), read("lib/demo-data.ts"), read("google-apps-script/Code.gs")].join("\n");
+  for (const personalName of ["Christoffer Holm", "Jace cantone", "Luki Samboga", "Heiko Bartel", "Nathaniel Dias"]) {
+    assert.doesNotMatch(source, new RegExp(personalName, "i"));
+  }
+});
+
+test("Apps Script source parses as JavaScript", () => {
+  const code = read("google-apps-script/Code.gs");
+  assert.doesNotThrow(() => Function(code));
+});

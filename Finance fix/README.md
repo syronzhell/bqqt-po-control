@@ -1,0 +1,58 @@
+# BQQT PO Control v2.2
+
+CMS pribadi untuk mengelola preorder kaos per batch di Vercel.
+
+## Prinsip aman
+
+- V1 Batch 1–3 hanya dibaca.
+- Form dan Sheet Batch 4 hanya dibaca.
+- Keuangan tidak diambil otomatis dari Form. Ledger lama hanya dibaca ketika admin menjalankan import.
+- Formula dan Apps Script shipping lama tidak disentuh.
+- Semua input baru masuk ke satu spreadsheet baru bernama `BQQT PO Master`.
+- Form Batch 5 dan seterusnya memakai tab respons baru di Master yang sama.
+
+## Fitur
+
+- Dashboard batch, order, item, dan keuangan.
+- Arsip Batch 1–3 tetap gabungan.
+- Batch 4 langsung aktif dalam mode hybrid aman.
+- Koreksi order lama disimpan sebagai override tanpa mengubah sumber.
+- Input manual satu buyer dengan banyak artikel, size, dan quantity.
+- Dropdown artikel mengikuti produk pada batch aktif.
+- Generate copy Google Form per batch.
+- Semua respons batch baru masuk ke satu Master.
+- Transaksi baru tetap diinput manual per batch.
+- Import seluruh tab `Transaksi` lama mulai No. 1 dengan preview dan perlindungan anti-duplikat.
+- Filter keuangan Semua, Historis 1–3, dan per batch.
+- Batch transaksi hasil import bisa dikoreksi dari dashboard.
+- Transaksi keuangan manual bisa dikoreksi dari dashboard.
+- Report saldo IDR dan USD tetap dipisah.
+- Login admin server-side untuk deployment Vercel.
+
+## Cara pasang
+
+Baca [INSTALL_BAHASA_BAYI.md](./INSTALL_BAHASA_BAYI.md). Panduan itu menjelaskan pemasangan sampai Batch 4 siap dipakai, input manual multi-artikel, koreksi aman, keuangan manual, dan generate Batch 5.
+
+## Environment Variables
+
+```text
+ADMIN_USERNAME=
+ADMIN_PASSWORD=
+SESSION_SECRET=
+APPS_SCRIPT_URL=
+APPS_SCRIPT_SECRET=
+```
+
+## Jalankan lokal
+
+```bash
+npm install
+cp .env.example .env.local
+npm run dev
+```
+
+Tanpa koneksi Apps Script, dashboard memakai data demo anonim.
+
+## Catatan shipping
+
+Shipping automation lama tetap bekerja di file lama/Batch 4. Versi ini sengaja tidak memasang atau mengubah script tersebut. Data Batch 5+ sudah rapi di Master, tetapi adapter pembuatan PDF label Batch 5+ belum disambungkan agar data lama tidak berisiko.

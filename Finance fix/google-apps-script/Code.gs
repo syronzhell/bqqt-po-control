@@ -1,0 +1,809 @@
+/**
+ * BQQT PO CONTROL v2.2 — safe hybrid bridge for Vercel CMS.
+ *
+ * SAFETY CONTRACT
+ * - V1 and Batch 4 are READ ONLY.
+ * - This script never writes, clears, inserts, or deletes anything in those files.
+ * - All new CMS data lives in one newly-created spreadsheet: BQQT PO Master.
+ * - The existing shipping Apps Script stays untouched in its original spreadsheet.
+ * - Finance is manual-only. Form responses never create money transactions.
+ */
+
+var CFG = {
+  MASTER_ID: "CMS_MASTER_ID",
+  V1_ID: "LEGACY_V1_SHEET_ID",
+  B4_FORM_ID: "LEGACY_BATCH4_FORM_ID",
+  B4_SHEET_ID: "LEGACY_BATCH4_SHEET_ID",
+  CUTOVER_AT: "CMS_CUTOVER_AT",
+  SECRET: "CMS_SHARED_SECRET"
+};
+
+var TABLES = {
+  BATCHES: { name: "CMS_BATCHES", headers: ["Batch ID", "Batch No", "Name", "Status", "Form URL", "Sheet URL", "Response Tab", "Opened At", "Closes At", "Color", "Notes", "Form ID", "Source Mode", "Created At"] },
+  PRODUCTS: { name: "CMS_PRODUCTS", headers: ["Product ID", "Batch No", "Article", "Price IDR", "Price USD", "Sizes CSV", "Active", "Created At"] },
+  ORDERS: { name: "CMS_ORDERS", headers: ["Order ID", "Batch No", "Source", "Source Key", "Created At", "Name", "Email", "Phone", "Country", "Address", "Note", "Shipping Status"] },
+  ITEMS: { name: "CMS_ORDER_ITEMS", headers: ["Item ID", "Order ID", "Batch No", "Article", "Size", "Qty", "Price IDR", "Price USD"] },
+  OVERRIDES: { name: "CMS_ORDER_OVERRIDES", headers: ["Legacy Order ID", "Batch No", "Name", "Email", "Phone", "Country", "Address", "Note", "Shipping Status", "Items JSON", "Updated At"] },
+  FINANCE: { name: "CMS_FINANCE", headers: ["Transaction ID", "Date", "Batch No", "Label", "Category", "Currency", "IDR In", "IDR Out", "USD Gross", "PayPal Fee", "USD Out", "USD Net", "PayPal Status", "Payment Method", "Order ID", "Note", "Created At"] },
+  SOURCES: { name: "CMS_SOURCES", headers: ["Source", "File URL", "Access", "Purpose", "Registered At"] }
+};
+
+function doGet() {
+  return json_({ ok: true, service: "BQQT PO CONTROL v2.2", status: "ready", safety: "legacy-read-only" });
+}
+
+function doPost(e) {
+  try {
+    var input = JSON.parse((e.postData && e.postData.contents) || "{}");
+    validateSecret_(input.secret);
+    var payload = input.payload || {};
+    var result;
+    switch (String(input.action || "snapshot")) {
+      case "snapshot": result = snapshot_(); break;
+      case "registerSources": result = registerSources_(payload); break;
+      case "createBatch": result = createBatch_(payload); break;
+      case "saveManualOrder": result = saveManualOrder_(payload.order || {}); break;
+      case "updateOrder": result = updateOrder_(payload.order || {}); break;
+      case "saveFinance": result = saveFinance_(payload.transaction || {}); break;
+      case "previewFinanceImport": result = previewFinanceImport_(payload); break;
+      case "importLegacyFinance": result = importLegacyFinance_(payload); break;
+      case "setBatchStatus": result = setBatchStatus_(payload); break;
+      default: throw new Error("Action tidak dikenal: " + input.action);
+    }
+    return json_(result);
+  } catch (error) {
+    console.error(error && error.stack ? error.stack : error);
+    return json_({ ok: false, message: error.message || String(error) });
+  }
+}
+
+function validateSecret_(value) {
+  var expected = PropertiesService.getScriptProperties().getProperty(CFG.SECRET);
+  if (!expected) throw new Error("CMS_SHARED_SECRET belum diisi di Script Properties.");
+  if (!value || String(value) !== String(expected)) throw new Error("Akses ditolak.");
+}
+
+function json_(value) {
+  return ContentService.createTextOutput(JSON.stringify(value)).setMimeType(ContentService.MimeType.JSON);
+}
+
+function registerSources_(payload) {
+  var b4FormId = resolveEditableFormId_(payload.batch4FormUrl);
+  var b4SheetId = resolveFileId_(payload.batch4SheetUrl);
+  var v1Id = payload.v1SheetUrl ? resolveFileId_(payload.v1SheetUrl) : "";
+  if (!b4FormId || !b4SheetId) throw new Error("Form Batch 4 dan Sheet V2 wajib diisi.");
+
+  // Read-only validation. These calls only open and read names/titles.
+  var form = FormApp.openById(b4FormId);
+  SpreadsheetApp.openById(b4SheetId).getName();
+  if (v1Id) SpreadsheetApp.openById(v1Id).getName();
+
+  var props = PropertiesService.getScriptProperties();
+  var values = {};
+  values[CFG.B4_FORM_ID] = b4FormId;
+  values[CFG.B4_SHEET_ID] = b4SheetId;
+  values[CFG.V1_ID] = v1Id;
+  if (!props.getProperty(CFG.CUTOVER_AT)) values[CFG.CUTOVER_AT] = new Date().toISOString();
+  props.setProperties(values);
+
+  var master = ensureMaster_();
+  var batches = master.getSheetByName(TABLES.BATCHES.name);
+  upsertRowById_(batches, "history-1-3", ["history-1-3", "1–3", "Historis Batch 1–3", "ARCHIVED", "", v1Id ? spreadsheetUrl_(v1Id) : "", "", "", "", "#ffad24", "Data lama tetap di file asal. CMS hanya membaca.", "", "LEGACY_READ_ONLY", new Date()]);
+  upsertRowById_(batches, "batch-4", ["batch-4", 4, "PO Batch 4", "ACTIVE", form.getPublishedUrl(), spreadsheetUrl_(b4SheetId), "Form responses 1", new Date(), "", "#00d9ff", "Form dan shipment lama dibaca. Manual order, koreksi, dan keuangan baru masuk ke Master.", b4FormId, "LEGACY_READ_ONLY", new Date()]);
+
+  writeSourceRegistry_(master, [
+    ["V1 Batch 1–3", v1Id ? spreadsheetUrl_(v1Id) : "", "READ ONLY", "Arsip gabungan lama", new Date()],
+    ["Form Batch 4", form.getPublishedUrl(), "READ ONLY", "Template Form untuk batch baru", new Date()],
+    ["Sheet Batch 4", spreadsheetUrl_(b4SheetId), "READ ONLY", "Order, shipment, dan label Batch 4", new Date()],
+    ["Keuangan CMS", master.getUrl(), "MANUAL ONLY", "Tidak membuat transaksi dari Google Form", new Date()]
+  ]);
+  seedBatch4Products_(master, form);
+  return { ok: true, message: "Batch 4 terhubung. Manual order dan keuangan baru siap dipakai di CMS.", masterIndexUrl: master.getUrl(), safety: "legacy-read-only" };
+}
+
+function snapshot_() {
+  var props = PropertiesService.getScriptProperties();
+  var masterId = props.getProperty(CFG.MASTER_ID);
+  var b4SheetId = props.getProperty(CFG.B4_SHEET_ID);
+  if (!masterId || !b4SheetId) return emptySnapshot_();
+
+  var master = ensureMaster_();
+  syncGeneratedResponses_(master);
+  var batches = readBatches_(master);
+  var active = 4;
+  for (var i = 0; i < batches.length; i++) if (batches[i].status === "ACTIVE" && Number(batches[i].number)) active = Number(batches[i].number);
+
+  var orders = readMasterOrders_(master, active);
+  if (active === 4) orders = applyOrderOverrides_(master, readLegacyOrders_(b4SheetId, 4)).concat(orders);
+  var products = readProducts_(master, active);
+  if (active === 4 && !products.length) products = productsFromOrders_(orders, active);
+  var recap = recapOrders_(orders);
+
+  for (var b = 0; b < batches.length; b++) {
+    var batchNo = Number(batches[b].number);
+    var statsOrders = [];
+    if (String(batches[b].number) === "1–3") statsOrders = readLegacyHistoryStats_(props.getProperty(CFG.V1_ID));
+    else if (batchNo === 4) statsOrders = applyOrderOverrides_(master, readLegacyOrders_(b4SheetId, 4)).concat(readMasterOrders_(master, 4));
+    else if (batchNo) statsOrders = readMasterOrders_(master, batchNo);
+    batches[b].orders = statsOrders.length;
+    batches[b].items = countItems_(statsOrders);
+  }
+
+  return {
+    ok: true, mode: "live", generatedAt: new Date().toISOString(), activeBatch: active,
+    batches: batches, orders: orders, products: products, recap: recap,
+    finance: readFinance_(master, active),
+    financeAll: readFinance_(master, "ALL"),
+    connection: { configured: true, masterIndexUrl: master.getUrl(), message: "Batch 4 hybrid aktif. Keuangan diisi manual di CMS.", legacyReadOnly: true, cutoverAt: props.getProperty(CFG.CUTOVER_AT) || "" }
+  };
+}
+
+function emptySnapshot_() {
+  return {
+    ok: true, mode: "live", generatedAt: new Date().toISOString(), activeBatch: 4,
+    batches: [], orders: [], products: [], recap: [],
+    finance: { batch: 4, idrIncome: 0, idrExpense: 0, idrBalance: 0, usdGross: 0, paypalFee: 0, usdOut: 0, usdNet: 0, usdBalance: 0, usdHeld: 0, usdAvailable: 0, transactions: [] },
+    financeAll: { batch: "ALL", idrIncome: 0, idrExpense: 0, idrBalance: 0, usdGross: 0, paypalFee: 0, usdOut: 0, usdNet: 0, usdBalance: 0, usdHeld: 0, usdAvailable: 0, transactions: [] },
+    connection: { configured: false, masterIndexUrl: "", message: "Sumber Google belum didaftarkan.", legacyReadOnly: true, cutoverAt: "" }
+  };
+}
+
+function createBatch_(payload) {
+  var batchNo = Number(payload.batchNo);
+  var name = String(payload.name || ("PO Batch " + batchNo)).trim();
+  var products = payload.products || [];
+  if (!batchNo || batchNo < 5) throw new Error("Batch baru dimulai dari nomor 5.");
+  if (!products.length) throw new Error("Minimal satu artikel wajib diisi.");
+
+  var props = PropertiesService.getScriptProperties();
+  var templateId = props.getProperty(CFG.B4_FORM_ID);
+  if (!templateId) throw new Error("Hubungkan Form Batch 4 lebih dulu.");
+  var master = ensureMaster_();
+  if (findBatch_(readBatches_(master), batchNo)) throw new Error("Batch " + batchNo + " sudah ada.");
+
+  var folder = ensureWorkspaceFolder_(master);
+  var formFile = DriveApp.getFileById(templateId).makeCopy(name + " — Order Form", folder);
+  var form = FormApp.openById(formFile.getId());
+  form.setTitle(name);
+  form.setDescription("PRE-ORDER " + name + "\nPeriksa artikel, size, alamat, dan bukti pembayaran sebelum kirim.");
+  form.setConfirmationMessage("Order " + name + " sudah diterima.");
+  form.setAcceptingResponses(false);
+  var labels = [];
+  for (var i = 0; i < products.length; i++) labels.push(productLabel_(products[i]));
+  updateChoiceQuestion_(form, ["article", "artikel"], labels, true);
+  var sizes = uniqueSizes_(products);
+  if (sizes.length) updateChoiceQuestion_(form, ["size", "ukuran"], sizes, false);
+
+  var before = sheetIdMap_(master);
+  form.setDestination(FormApp.DestinationType.SPREADSHEET, master.getId());
+  SpreadsheetApp.flush();
+  Utilities.sleep(1400);
+  var responseSheet = findNewResponseSheet_(master, before);
+  if (!responseSheet) throw new Error("Google belum membuat tab respons. Jalankan Generate sekali lagi beberapa detik lagi.");
+  var responseName = uniqueSheetName_(master, "FORM_B" + batchNo, responseSheet.getSheetId());
+  responseSheet.setName(responseName);
+
+  var row = ["batch-" + batchNo, batchNo, name, "DRAFT", form.getPublishedUrl(), master.getUrl(), responseName, "", payload.closeDate || "", "#eaff00", products.length + " artikel. Respons masuk ke Master.", form.getId(), "MASTER", new Date()];
+  upsertRowById_(master.getSheetByName(TABLES.BATCHES.name), row[0], row);
+  saveProducts_(master, batchNo, products);
+  return { ok: true, message: "Draft Batch " + batchNo + " jadi. Cek Form, lalu tekan Aktifkan.", batch: batchFromRow_(row) };
+}
+
+function saveManualOrder_(order) {
+  var batchNo = Number(order.batch);
+  var items = order.items || [];
+  if (!batchNo || !String(order.name || "").trim()) throw new Error("Batch dan nama buyer wajib diisi.");
+  if (!items.length) throw new Error("Minimal pilih satu artikel.");
+  if (order.legacyLocked || String(order.id || "").indexOf("LEGACY-") === 0) throw new Error("Order lama dikunci. Edit langsung di file lama kalau memang perlu.");
+
+  var master = ensureMaster_();
+  var orderId = String(order.id || "");
+  if (!orderId || orderId.indexOf("NEW-") === 0) orderId = "ORD-" + batchNo + "-" + Utilities.getUuid();
+  var source = String(order.source || "MANUAL");
+  if (source !== "FORM") source = "MANUAL";
+  var createdAt = order.createdAt ? new Date(order.createdAt) : new Date();
+  var row = [orderId, batchNo, source, String(order.sourceKey || ("CMS:" + orderId)), createdAt, String(order.name || ""), String(order.email || ""), String(order.phone || ""), String(order.country || ""), String(order.address || ""), String(order.note || ""), String(order.shipping || "pending")];
+  upsertRowById_(master.getSheetByName(TABLES.ORDERS.name), orderId, row);
+  replaceItems_(master, orderId, batchNo, items);
+  return { ok: true, message: "Order manual tersimpan di BQQT PO Master.", orderId: orderId };
+}
+
+function updateOrder_(order) {
+  if (order.legacyLocked || String(order.id || "").indexOf("LEGACY-") === 0) return saveOrderOverride_(order);
+  return saveManualOrder_(order);
+}
+
+function saveOrderOverride_(order) {
+  var id = String(order.id || "");
+  var batchNo = Number(order.batch || 4);
+  var items = order.items || [];
+  if (!id || id.indexOf("LEGACY-") !== 0) throw new Error("ID order lama tidak valid.");
+  if (!String(order.name || "").trim() || !items.length) throw new Error("Nama buyer dan minimal satu artikel wajib diisi.");
+  var row = [
+    id, batchNo, String(order.name || ""), String(order.email || ""), String(order.phone || ""),
+    String(order.country || ""), String(order.address || ""), String(order.note || ""),
+    String(order.shipping || "pending"), JSON.stringify(items), new Date()
+  ];
+  upsertRowById_(ensureMaster_().getSheetByName(TABLES.OVERRIDES.name), id, row);
+  return { ok: true, message: "Koreksi tersimpan di Master. Baris asli tetap utuh.", orderId: id };
+}
+
+function applyOrderOverrides_(master, orders) {
+  var values = master.getSheetByName(TABLES.OVERRIDES.name).getDataRange().getDisplayValues();
+  var overrides = {};
+  for (var r = 1; r < values.length; r++) if (values[r][0]) overrides[values[r][0]] = values[r];
+  for (var i = 0; i < orders.length; i++) {
+    var row = overrides[orders[i].id];
+    if (!row) continue;
+    var items = orders[i].items;
+    try { items = JSON.parse(row[9] || "[]"); } catch (ignore) {}
+    orders[i].name = row[2] || orders[i].name;
+    orders[i].email = row[3];
+    orders[i].phone = row[4];
+    orders[i].country = row[5];
+    orders[i].address = row[6];
+    orders[i].note = row[7];
+    orders[i].shipping = row[8] || "pending";
+    orders[i].items = items;
+    orders[i].article = items.map(function (item) { return item.article; }).join(", ");
+    orders[i].size = items.map(function (item) { return item.size; }).join(", ");
+    orders[i].qty = sumItemQty_(items);
+    orders[i].hasOverride = true;
+  }
+  return orders;
+}
+
+function saveFinance_(transaction) {
+  var master = ensureMaster_();
+  var batchNo = String(transaction.batch) === "0" ? 0 : Number(transaction.batch || 4);
+  var id = String(transaction.id || "");
+  if (!id || id.indexOf("NEW-") === 0) id = "FIN-" + batchNo + "-" + Utilities.getUuid();
+  var gross = Number(transaction.usdGross || 0);
+  var fee = Number(transaction.fee || 0);
+  var usdOut = Number(transaction.usdOut || 0);
+  var currency = String(transaction.currency || (gross || usdOut ? "USD" : "IDR")).toUpperCase();
+  var idrIn = Number(transaction.idrIn || 0);
+  var idrOut = Number(transaction.idrOut || 0);
+  if (!String(transaction.label || "").trim()) throw new Error("Nama transaksi wajib diisi.");
+  if (["IDR", "USD"].indexOf(currency) < 0) throw new Error("Mata uang harus IDR atau USD.");
+  if (currency === "IDR" && !idrIn && !idrOut) throw new Error("Isi IDR masuk atau IDR keluar.");
+  if (currency === "USD" && !gross && !fee && !usdOut) throw new Error("Isi nominal USD.");
+  var row = [
+    id, transaction.date ? new Date(transaction.date + "T00:00:00") : new Date(), batchNo,
+    String(transaction.label || ""), String(transaction.type || "Pendapatan"), currency,
+    idrIn, idrOut, gross, fee, usdOut, gross - fee,
+    String(transaction.status || "-"), String(transaction.paymentMethod || "Manual"),
+    String(transaction.orderId || ""), String(transaction.note || ""), new Date()
+  ];
+  upsertRowById_(master.getSheetByName(TABLES.FINANCE.name), id, row);
+  return { ok: true, message: "Transaksi manual " + (batchNo === 0 ? "Historis 1–3" : "Batch " + batchNo) + " tersimpan.", transactionId: id };
+}
+
+function previewFinanceImport_(payload) {
+  var parsed = readLegacyFinanceImport_(payload.financeSheetUrl);
+  return {
+    ok: true,
+    sourceName: parsed.sourceName,
+    totalRows: parsed.rows.length,
+    historyRows: parsed.rows.filter(function (row) { return row.batch === 0; }).length,
+    batch4Rows: parsed.rows.filter(function (row) { return row.batch === 4; }).length,
+    totals: summarizeImportRows_(parsed.rows),
+    firstDate: parsed.rows.length ? parsed.rows[0].date : "",
+    lastDate: parsed.rows.length ? parsed.rows[parsed.rows.length - 1].date : ""
+  };
+}
+
+function importLegacyFinance_(payload) {
+  var parsed = readLegacyFinanceImport_(payload.financeSheetUrl);
+  var sheet = ensureMaster_().getSheetByName(TABLES.FINANCE.name);
+  var existingValues = sheet.getDataRange().getDisplayValues();
+  var existing = {};
+  for (var e = 1; e < existingValues.length; e++) if (existingValues[e][0]) existing[existingValues[e][0]] = true;
+  var added = 0;
+  var skipped = 0;
+  var output = [];
+  for (var i = 0; i < parsed.rows.length; i++) {
+    var item = parsed.rows[i];
+    if (existing[item.id]) { skipped += 1; continue; }
+    output.push([
+      item.id, new Date(item.date + "T00:00:00"), item.batch, item.label, item.type, item.currency,
+      item.idrIn, item.idrOut, item.usdGross, item.fee, item.usdOut, item.usdGross - item.fee,
+      item.status, item.paymentMethod, "", item.note, new Date()
+    ]);
+    existing[item.id] = true;
+    added += 1;
+  }
+  if (output.length) sheet.getRange(sheet.getLastRow() + 1, 1, output.length, TABLES.FINANCE.headers.length).setValues(output);
+  return {
+    ok: true,
+    message: added + " transaksi lama diimpor. " + skipped + " baris sudah pernah masuk dan dilewati.",
+    imported: added,
+    skipped: skipped,
+    totalSourceRows: parsed.rows.length
+  };
+}
+
+function readLegacyFinanceImport_(url) {
+  var sourceId = resolveFileId_(url);
+  if (!sourceId) throw new Error("Link Sheet Keuangan lama wajib diisi.");
+  var book = SpreadsheetApp.openById(sourceId);
+  var sheet = book.getSheetByName("Transaksi");
+  if (!sheet) throw new Error("Tab Transaksi tidak ditemukan di Sheet Keuangan lama.");
+  var values = sheet.getDataRange().getDisplayValues();
+  var rawValues = sheet.getDataRange().getValues();
+  if (!values.length) throw new Error("Tab Transaksi kosong.");
+  var headers = headerMapFromRow_(values[0]);
+  var required = ["tanggal", "transaksi", "jenis"];
+  for (var h = 0; h < required.length; h++) if (headers[required[h]] === undefined) throw new Error("Kolom " + required[h] + " tidak ditemukan di tab Transaksi.");
+  var token = sourceId.slice(-10);
+  var rows = [];
+  for (var r = 1; r < values.length; r++) {
+    var dateText = valueByHeaders_(values[r], headers, ["tanggal"]);
+    var label = valueByHeaders_(values[r], headers, ["transaksi"]);
+    if (!dateText || !label) continue;
+    var rawDate = rawValues[r][headers["tanggal"]];
+    var normalizedDate = rawDate instanceof Date ? Utilities.formatDate(rawDate, Session.getScriptTimeZone(), "yyyy-MM-dd") : importDate_(dateText);
+    if (!normalizedDate) continue;
+    var usdGross = numberFromDisplay_(valueByHeaders_(values[r], headers, ["usd bruto"]));
+    var fee = numberFromDisplay_(valueByHeaders_(values[r], headers, ["fee paypal"]));
+    var usdOut = numberFromDisplay_(valueByHeaders_(values[r], headers, ["usd keluar"]));
+    var source = valueByHeaders_(values[r], headers, ["sumber"]);
+    rows.push({
+      id: "FIN-IMPORT-" + token + "-R" + (r + 1),
+      date: normalizedDate,
+      batch: /\bPO\s*[-_ ]?4\b/i.test(label) ? 4 : 0,
+      label: label,
+      type: valueByHeaders_(values[r], headers, ["jenis"]) || "Lainnya",
+      currency: usdGross || fee || usdOut ? "USD" : "IDR",
+      idrIn: numberFromDisplay_(valueByHeaders_(values[r], headers, ["idr masuk"])),
+      idrOut: numberFromDisplay_(valueByHeaders_(values[r], headers, ["idr keluar"])),
+      usdGross: usdGross,
+      fee: fee,
+      usdOut: usdOut,
+      status: valueByHeaders_(values[r], headers, ["status paypal"]) || "-",
+      paymentMethod: source || "Manual",
+      note: valueByHeaders_(values[r], headers, ["keterangan"])
+    });
+  }
+  if (!rows.length) throw new Error("Tidak ada transaksi yang bisa diimpor.");
+  rows.sort(function (a, b) { return String(a.date).localeCompare(String(b.date)); });
+  return { sourceName: book.getName(), rows: rows };
+}
+
+function summarizeImportRows_(rows) {
+  var totals = { idrIn: 0, idrOut: 0, usdGross: 0, fee: 0, usdOut: 0 };
+  for (var i = 0; i < rows.length; i++) {
+    totals.idrIn += rows[i].idrIn;
+    totals.idrOut += rows[i].idrOut;
+    totals.usdGross += rows[i].usdGross;
+    totals.fee += rows[i].fee;
+    totals.usdOut += rows[i].usdOut;
+  }
+  return totals;
+}
+
+function setBatchStatus_(payload) {
+  var batchNo = Number(payload.batchNo);
+  var status = String(payload.status || "").toUpperCase();
+  if (!batchNo || ["ACTIVE", "CLOSED", "DRAFT"].indexOf(status) < 0) throw new Error("Status batch tidak valid.");
+  var master = ensureMaster_();
+  var sheet = master.getSheetByName(TABLES.BATCHES.name);
+  var values = sheet.getDataRange().getValues();
+  var target = -1;
+  for (var r = 1; r < values.length; r++) if (Number(values[r][1]) === batchNo) target = r;
+  if (target < 0) throw new Error("Batch tidak ditemukan.");
+  if (status === "ACTIVE") {
+    for (var i = 1; i < values.length; i++) {
+      if (Number(values[i][1]) !== batchNo && String(values[i][3]).toUpperCase() === "ACTIVE") {
+        sheet.getRange(i + 1, 4).setValue("CLOSED");
+        if (String(values[i][12]) === "MASTER") setFormAccepting_(values[i][11] || values[i][4], false);
+      }
+    }
+    sheet.getRange(target + 1, 8).setValue(new Date());
+  }
+  sheet.getRange(target + 1, 4).setValue(status);
+  if (String(values[target][12]) === "MASTER") setFormAccepting_(values[target][11] || values[target][4], status === "ACTIVE");
+  var suffix = String(values[target][12]) === "LEGACY_READ_ONLY" ? " Form lama tidak diubah." : "";
+  return { ok: true, message: "Batch " + batchNo + " sekarang " + status + "." + suffix };
+}
+
+function ensureMaster_() {
+  var props = PropertiesService.getScriptProperties();
+  var id = props.getProperty(CFG.MASTER_ID);
+  var book = null;
+  if (id) { try { book = SpreadsheetApp.openById(id); } catch (ignore) {} }
+  if (!book) {
+    book = SpreadsheetApp.create("BQQT PO Master");
+    props.setProperty(CFG.MASTER_ID, book.getId());
+  }
+  var names = Object.keys(TABLES);
+  for (var i = 0; i < names.length; i++) ensureTable_(book, TABLES[names[i]]);
+  var blank = book.getSheetByName("Sheet1");
+  if (blank && book.getSheets().length > 1 && blank.getLastRow() === 0) book.deleteSheet(blank);
+  return book;
+}
+
+function ensureTable_(book, spec) {
+  var sheet = book.getSheetByName(spec.name) || book.insertSheet(spec.name);
+  if (sheet.getLastRow() === 0) {
+    sheet.getRange(1, 1, 1, spec.headers.length).setValues([spec.headers]);
+    sheet.setFrozenRows(1);
+    sheet.getRange(1, 1, 1, spec.headers.length).setBackground("#111111").setFontColor("#ffffff").setFontWeight("bold");
+    sheet.autoResizeColumns(1, spec.headers.length);
+  }
+  return sheet;
+}
+
+function readBatches_(master) {
+  var values = master.getSheetByName(TABLES.BATCHES.name).getDataRange().getDisplayValues();
+  var rows = [];
+  for (var r = 1; r < values.length; r++) if (values[r][0]) rows.push(batchFromRow_(values[r]));
+  rows.sort(function (a, b) { return batchSort_(a.number) - batchSort_(b.number); });
+  return rows;
+}
+
+function batchFromRow_(row) {
+  return {
+    id: row[0], number: /^\d+$/.test(String(row[1])) ? Number(row[1]) : row[1], name: row[2], status: row[3],
+    formUrl: row[4], sheetUrl: row[5], responseTab: row[6], openedAt: row[7], closesAt: row[8],
+    color: row[9] || "#eaff00", note: row[10] || "", formId: row[11] || "", sourceMode: row[12] || "MASTER", orders: 0, items: 0
+  };
+}
+
+function batchSort_(value) { return String(value) === "1–3" ? 1 : Number(value) || 9999; }
+
+function readProducts_(master, batchNo) {
+  var values = master.getSheetByName(TABLES.PRODUCTS.name).getDataRange().getDisplayValues();
+  var out = [];
+  for (var r = 1; r < values.length; r++) {
+    if (Number(values[r][1]) !== Number(batchNo) || String(values[r][6]).toUpperCase() === "FALSE") continue;
+    out.push({ id: values[r][0], batch: Number(values[r][1]), article: values[r][2], priceIdr: Number(values[r][3]) || 0, priceUsd: Number(values[r][4]) || 0, sizes: splitCsv_(values[r][5]) });
+  }
+  return out;
+}
+
+function saveProducts_(master, batchNo, products) {
+  var sheet = master.getSheetByName(TABLES.PRODUCTS.name);
+  for (var i = 0; i < products.length; i++) {
+    var id = "PROD-" + batchNo + "-" + (i + 1);
+    var sizes = products[i].sizes instanceof Array ? products[i].sizes : splitCsv_(products[i].sizes);
+    upsertRowById_(sheet, id, [id, batchNo, productLabel_(products[i]), Number(products[i].priceIdr || 0), Number(products[i].priceUsd || 0), sizes.join(", "), true, new Date()]);
+  }
+}
+
+function seedBatch4Products_(master, form) {
+  if (readProducts_(master, 4).length) return;
+  var choices = readFormChoices_(form, ["article", "artikel"]);
+  if (!choices.length) return;
+  var products = [];
+  for (var i = 0; i < choices.length; i++) products.push({ name: choices[i], priceIdr: 0, priceUsd: 0, sizes: ["M", "L", "XL", "XXL", "Other"] });
+  saveProducts_(master, 4, products);
+}
+
+function readMasterOrders_(master, batchNo) {
+  var orderValues = master.getSheetByName(TABLES.ORDERS.name).getDataRange().getDisplayValues();
+  var itemValues = master.getSheetByName(TABLES.ITEMS.name).getDataRange().getDisplayValues();
+  var itemsByOrder = {};
+  for (var i = 1; i < itemValues.length; i++) {
+    if (Number(itemValues[i][2]) !== Number(batchNo)) continue;
+    if (!itemsByOrder[itemValues[i][1]]) itemsByOrder[itemValues[i][1]] = [];
+    itemsByOrder[itemValues[i][1]].push({ id: itemValues[i][0], article: itemValues[i][3], size: itemValues[i][4], qty: Number(itemValues[i][5]) || 1, priceIdr: Number(itemValues[i][6]) || 0, priceUsd: Number(itemValues[i][7]) || 0 });
+  }
+  var out = [];
+  for (var r = 1; r < orderValues.length; r++) {
+    if (Number(orderValues[r][1]) !== Number(batchNo)) continue;
+    out.push(orderFromParts_(orderValues[r], itemsByOrder[orderValues[r][0]] || []));
+  }
+  return out;
+}
+
+function orderFromParts_(row, items) {
+  return {
+    id: row[0], batch: Number(row[1]), source: row[2] || "MANUAL", sourceKey: row[3] || "", createdAt: row[4] || "",
+    name: row[5] || "", email: row[6] || "", phone: row[7] || "", country: row[8] || "", address: row[9] || "",
+    note: row[10] || "", shipping: row[11] || "pending", legacyLocked: false, items: items,
+    article: items.map(function (item) { return item.article; }).join(", "), size: items.map(function (item) { return item.size; }).join(", "), qty: sumItemQty_(items)
+  };
+}
+
+function replaceItems_(master, orderId, batchNo, items) {
+  var sheet = master.getSheetByName(TABLES.ITEMS.name);
+  var values = sheet.getDataRange().getValues();
+  for (var r = values.length - 1; r >= 1; r--) if (String(values[r][1]) === orderId) sheet.deleteRow(r + 1);
+  var rows = [];
+  for (var i = 0; i < items.length; i++) {
+    var article = String(items[i].article || "").trim();
+    if (!article) throw new Error("Artikel item ke-" + (i + 1) + " belum dipilih.");
+    rows.push(["ITEM-" + Utilities.getUuid(), orderId, batchNo, article, String(items[i].size || ""), Math.max(1, Number(items[i].qty || 1)), Number(items[i].priceIdr || 0), Number(items[i].priceUsd || 0)]);
+  }
+  if (rows.length) sheet.getRange(sheet.getLastRow() + 1, 1, rows.length, TABLES.ITEMS.headers.length).setValues(rows);
+}
+
+function syncGeneratedResponses_(master) {
+  var batches = readBatches_(master);
+  var ordersSheet = master.getSheetByName(TABLES.ORDERS.name);
+  var existing = {};
+  var orderValues = ordersSheet.getDataRange().getDisplayValues();
+  for (var e = 1; e < orderValues.length; e++) existing[orderValues[e][3]] = true;
+
+  for (var b = 0; b < batches.length; b++) {
+    if (batches[b].sourceMode !== "MASTER" || !batches[b].responseTab) continue;
+    var response = master.getSheetByName(batches[b].responseTab);
+    if (!response || response.getLastRow() < 2) continue;
+    var rows = response.getDataRange().getDisplayValues();
+    var map = headerMapFromRow_(rows[0]);
+    for (var r = 1; r < rows.length; r++) {
+      var name = valueByHeaders_(rows[r], map, ["full name", "nama lengkap"]);
+      if (!name) continue;
+      var sourceKey = "FORM:" + batches[b].number + ":" + batches[b].responseTab + ":" + (r + 1);
+      if (existing[sourceKey]) continue;
+      var orderId = "ORD-" + batches[b].number + "-" + Utilities.getUuid();
+      var articleText = valueByHeaders_(rows[r], map, ["article", "artikel"]);
+      var size = valueByHeaders_(rows[r], map, ["size", "ukuran"]);
+      var quantity = Math.max(1, Number(valueByHeaders_(rows[r], map, ["quantity", "qty", "jumlah"])) || 1);
+      var articles = splitArticles_(articleText);
+      var items = [];
+      for (var a = 0; a < articles.length; a++) items.push({ article: articles[a], size: size, qty: articles.length === 1 ? quantity : 1 });
+      saveManualOrder_({
+        id: orderId, batch: Number(batches[b].number), source: "FORM", sourceKey: sourceKey,
+        createdAt: valueByHeaders_(rows[r], map, ["timestamp"]) || new Date(), name: name,
+        email: valueByHeaders_(rows[r], map, ["email"]), phone: valueByHeaders_(rows[r], map, ["whatsapp / phone number", "phone number"]),
+        country: valueByHeaders_(rows[r], map, ["country", "negara"]), address: valueByHeaders_(rows[r], map, ["full shipping address", "address", "alamat"]),
+        note: valueByHeaders_(rows[r], map, ["notes with ig usermane", "notes with ig username", "notes"]), shipping: "pending", items: items
+      });
+      existing[sourceKey] = true;
+    }
+  }
+}
+
+function readLegacyOrders_(sheetId, batchNo) {
+  if (!sheetId) return [];
+  var book = SpreadsheetApp.openById(sheetId);
+  var orders = [];
+  var response = book.getSheetByName("Form responses 1") || findResponseSheet_(book);
+  if (response && response.getLastRow() >= 2) {
+    var rows = response.getDataRange().getDisplayValues();
+    var map = headerMapFromRow_(rows[0]);
+    for (var r = 1; r < rows.length; r++) {
+      var name = valueByHeaders_(rows[r], map, ["full name"]);
+      if (!name) continue;
+      var articleText = valueByHeaders_(rows[r], map, ["article"]);
+      var articles = splitArticles_(articleText);
+      var size = valueByHeaders_(rows[r], map, ["size"]);
+      var qty = Math.max(1, Number(valueByHeaders_(rows[r], map, ["quantity", "qty"])) || 1);
+      var items = [];
+      for (var a = 0; a < articles.length; a++) items.push({ id: "", article: articles[a], size: size, qty: articles.length === 1 ? qty : 1, priceIdr: 0, priceUsd: 0 });
+      orders.push(legacyOrder_("LEGACY-B" + batchNo + "-F-" + (r + 1), batchNo, "FORM", r + 1, {
+        name: name, email: valueByHeaders_(rows[r], map, ["email"]), phone: valueByHeaders_(rows[r], map, ["whatsapp / phone number"]),
+        country: valueByHeaders_(rows[r], map, ["country"]), address: valueByHeaders_(rows[r], map, ["full shipping address"]),
+        note: valueByHeaders_(rows[r], map, ["notes with ig usermane", "notes with ig username"]), items: items
+      }));
+    }
+  }
+
+  var shipment = book.getSheetByName("Shipment");
+  if (shipment && shipment.getLastRow() >= 4) {
+    var shipmentRows = Math.max(1, shipment.getLastRow() - 3);
+    var auto = shipment.getRange(4, 2, shipmentRows, 12).getDisplayValues();
+    var autoLabelLinks = shipment.getRange(4, 13, shipmentRows, 1).getRichTextValues();
+    var labelsByBuyer = {};
+    for (var al = 0; al < auto.length; al++) {
+      if (!auto[al][0]) continue;
+      labelsByBuyer[buyerKey_(auto[al][0], auto[al][4])] = richTextLink_(autoLabelLinks[al][0], auto[al][11]);
+    }
+    for (var oi = 0; oi < orders.length; oi++) orders[oi].labelUrl = labelsByBuyer[buyerKey_(orders[oi].name, orders[oi].email)] || "";
+
+    var manual = shipment.getRange(4, 16, shipmentRows, 12).getDisplayValues();
+    var manualLabelLinks = shipment.getRange(4, 27, shipmentRows, 1).getRichTextValues();
+    for (var m = 0; m < manual.length; m++) {
+      var x = manual[m];
+      if (!x[1] && !x[7]) continue;
+      var manualArticles = splitArticles_(x[7] || "Manual item");
+      var manualQty = Math.max(1, Number(x[6]) || manualArticles.length || 1);
+      var manualItems = [];
+      for (var ma = 0; ma < manualArticles.length; ma++) manualItems.push({ id: "", article: manualArticles[ma], size: x[8] || "", qty: manualArticles.length === 1 ? manualQty : 1, priceIdr: 0, priceUsd: 0 });
+      orders.push(legacyOrder_("LEGACY-B" + batchNo + "-M-" + (m + 4), batchNo, "MANUAL LAMA", m + 4, {
+        name: x[1] || "Manual order", address: x[2], phone: x[3], country: x[4], email: x[5], note: "", items: manualItems, labelUrl: richTextLink_(manualLabelLinks[m][0], x[11])
+      }));
+    }
+  }
+  return orders;
+}
+
+function legacyOrder_(id, batchNo, source, row, data) {
+  return {
+    id: id, batch: batchNo, source: source, row: row, sourceKey: id, createdAt: "", name: data.name || "", email: data.email || "",
+    phone: data.phone || "", country: data.country || "", address: data.address || "", note: data.note || "", shipping: "pending",
+    legacyLocked: true, items: data.items || [], article: (data.items || []).map(function (item) { return item.article; }).join(", "),
+    size: (data.items || []).map(function (item) { return item.size; }).join(", "), qty: sumItemQty_(data.items || []), labelUrl: data.labelUrl || "", hasOverride: false
+  };
+}
+
+function readLegacyHistoryStats_(sheetId) {
+  if (!sheetId) return [];
+  try { return readLegacyOrders_(sheetId, 0); } catch (error) { console.warn("Riwayat 1–3 gagal dibaca: " + error.message); return []; }
+}
+
+function readFinance_(master, batchNo) {
+  var transactions = readMasterFinance_(master, batchNo);
+  var totals = { idrIncome: 0, idrExpense: 0, idrBalance: 0, usdGross: 0, paypalFee: 0, usdOut: 0, usdNet: 0, usdBalance: 0, usdHeld: 0, usdAvailable: 0 };
+  for (var i = 0; i < transactions.length; i++) {
+    totals.idrIncome += Number(transactions[i].idrIn || 0);
+    totals.idrExpense += Number(transactions[i].idrOut || 0);
+    totals.usdGross += Number(transactions[i].usdGross || 0);
+    totals.paypalFee += Number(transactions[i].fee || 0);
+    totals.usdOut += Number(transactions[i].usdOut || 0);
+    if (transactions[i].status === "DITAHAN") totals.usdHeld += Number(transactions[i].usdGross || 0) - Number(transactions[i].fee || 0);
+  }
+  totals.idrBalance = totals.idrIncome - totals.idrExpense;
+  totals.usdNet = totals.usdGross - totals.paypalFee;
+  totals.usdBalance = totals.usdNet - totals.usdOut;
+  totals.usdAvailable = totals.usdBalance - totals.usdHeld;
+  transactions.sort(function (a, b) { return String(b.date).localeCompare(String(a.date)); });
+  return { batch: String(batchNo) === "ALL" ? "ALL" : Number(batchNo), idrIncome: totals.idrIncome, idrExpense: totals.idrExpense, idrBalance: totals.idrBalance, usdGross: totals.usdGross, paypalFee: totals.paypalFee, usdOut: totals.usdOut, usdNet: totals.usdNet, usdBalance: totals.usdBalance, usdHeld: totals.usdHeld, usdAvailable: totals.usdAvailable, transactions: transactions };
+}
+
+function readMasterFinance_(master, batchNo) {
+  var range = master.getSheetByName(TABLES.FINANCE.name).getDataRange();
+  var rows = range.getDisplayValues();
+  var rawRows = range.getValues();
+  var out = [];
+  for (var r = 1; r < rows.length; r++) {
+    if (String(batchNo) !== "ALL" && Number(rows[r][2]) !== Number(batchNo)) continue;
+    out.push({
+      id: rows[r][0], date: rawRows[r][1] instanceof Date ? Utilities.formatDate(rawRows[r][1], Session.getScriptTimeZone(), "yyyy-MM-dd") : rows[r][1], batch: Number(rows[r][2]), label: rows[r][3], type: rows[r][4],
+      currency: rows[r][5] || "IDR", idrIn: numberFromDisplay_(rows[r][6]), idrOut: numberFromDisplay_(rows[r][7]),
+      usdGross: numberFromDisplay_(rows[r][8]), fee: numberFromDisplay_(rows[r][9]), usdOut: numberFromDisplay_(rows[r][10]),
+      status: rows[r][12] || "-", paymentMethod: rows[r][13] || "Manual", orderId: rows[r][14] || "", note: rows[r][15] || "", legacyLocked: false
+    });
+  }
+  return out;
+}
+
+function recapOrders_(orders) {
+  var map = {};
+  for (var i = 0; i < orders.length; i++) {
+    var items = orders[i].items || [];
+    for (var j = 0; j < items.length; j++) {
+      var article = items[j].article || "Tanpa artikel";
+      if (!map[article]) map[article] = { article: article, M: 0, L: 0, XL: 0, XXL: 0, XXXL: 0, OTHER: 0, total: 0 };
+      var size = normalizeSize_(items[j].size);
+      var qty = Math.max(1, Number(items[j].qty || 1));
+      map[article][size] += qty;
+      map[article].total += qty;
+    }
+  }
+  return Object.keys(map).map(function (key) { return map[key]; }).sort(function (a, b) { return b.total - a.total || a.article.localeCompare(b.article); });
+}
+
+function productsFromOrders_(orders, batchNo) {
+  var seen = {};
+  var out = [];
+  for (var i = 0; i < orders.length; i++) for (var j = 0; j < (orders[i].items || []).length; j++) {
+    var article = orders[i].items[j].article;
+    if (!article || seen[article]) continue;
+    seen[article] = true;
+    out.push({ id: "DISCOVERED-" + out.length, batch: batchNo, article: article, priceIdr: 0, priceUsd: 0, sizes: ["M", "L", "XL", "XXL", "Other"] });
+  }
+  return out;
+}
+
+function writeSourceRegistry_(master, rows) {
+  var sheet = master.getSheetByName(TABLES.SOURCES.name);
+  if (sheet.getLastRow() > 1) sheet.getRange(2, 1, sheet.getLastRow() - 1, TABLES.SOURCES.headers.length).clearContent();
+  if (rows.length) sheet.getRange(2, 1, rows.length, TABLES.SOURCES.headers.length).setValues(rows);
+}
+
+function upsertRowById_(sheet, id, row) {
+  var values = sheet.getDataRange().getValues();
+  var target = sheet.getLastRow() + 1;
+  for (var r = 1; r < values.length; r++) if (String(values[r][0]) === String(id)) { target = r + 1; break; }
+  sheet.getRange(target, 1, 1, row.length).setValues([row]);
+}
+
+function updateChoiceQuestion_(form, words, choices, required) {
+  var items = form.getItems();
+  for (var i = 0; i < items.length; i++) {
+    var title = normalizeHeader_(items[i].getTitle());
+    var matched = false;
+    for (var w = 0; w < words.length; w++) if (title.indexOf(words[w]) >= 0) matched = true;
+    if (!matched) continue;
+    var type = items[i].getType();
+    if (type === FormApp.ItemType.CHECKBOX) items[i].asCheckboxItem().setChoiceValues(choices).setRequired(Boolean(required));
+    else if (type === FormApp.ItemType.MULTIPLE_CHOICE) items[i].asMultipleChoiceItem().setChoiceValues(choices).setRequired(Boolean(required));
+    else if (type === FormApp.ItemType.LIST) items[i].asListItem().setChoiceValues(choices).setRequired(Boolean(required));
+    else continue;
+    return true;
+  }
+  if (required) throw new Error("Pertanyaan Article/Artikel tidak ditemukan di Form template.");
+  return false;
+}
+
+function readFormChoices_(form, words) {
+  var items = form.getItems();
+  for (var i = 0; i < items.length; i++) {
+    var title = normalizeHeader_(items[i].getTitle());
+    var matched = false;
+    for (var w = 0; w < words.length; w++) if (title.indexOf(words[w]) >= 0) matched = true;
+    if (!matched) continue;
+    var choices = [];
+    var type = items[i].getType();
+    if (type === FormApp.ItemType.CHECKBOX) choices = items[i].asCheckboxItem().getChoices();
+    else if (type === FormApp.ItemType.MULTIPLE_CHOICE) choices = items[i].asMultipleChoiceItem().getChoices();
+    else if (type === FormApp.ItemType.LIST) choices = items[i].asListItem().getChoices();
+    var values = [];
+    for (var c = 0; c < choices.length; c++) values.push(choices[c].getValue());
+    return values;
+  }
+  return [];
+}
+
+function productLabel_(product) {
+  var base = String(product.name || product.article || "").trim();
+  if (/\(Pre\s*-?\s*Order\)/i.test(base) || /Rp\.?\s*[\d.]+/.test(base)) return base;
+  var price = [];
+  if (Number(product.priceUsd)) price.push(Number(product.priceUsd) + "$");
+  if (Number(product.priceIdr)) price.push("Rp." + formatInteger_(Number(product.priceIdr)));
+  return base + (price.length ? " (Pre - Order) - " + price.join(" / ") : "");
+}
+
+function uniqueSizes_(products) {
+  var seen = {};
+  var out = [];
+  for (var i = 0; i < products.length; i++) {
+    var sizes = products[i].sizes instanceof Array ? products[i].sizes : splitCsv_(products[i].sizes);
+    for (var j = 0; j < sizes.length; j++) {
+      var size = String(sizes[j]).trim();
+      if (size && !seen[size.toUpperCase()]) { seen[size.toUpperCase()] = true; out.push(size); }
+    }
+  }
+  return out;
+}
+
+function sheetIdMap_(book) { var out = {}; var sheets = book.getSheets(); for (var i = 0; i < sheets.length; i++) out[sheets[i].getSheetId()] = true; return out; }
+function findNewResponseSheet_(book, before) { var sheets = book.getSheets(); for (var i = 0; i < sheets.length; i++) if (!before[sheets[i].getSheetId()]) return sheets[i]; return null; }
+function uniqueSheetName_(book, desired, skipId) { var name = desired; var n = 2; while (book.getSheetByName(name) && book.getSheetByName(name).getSheetId() !== skipId) name = desired + "_" + n++; return name; }
+function ensureWorkspaceFolder_(master) { var file = DriveApp.getFileById(master.getId()); var parents = file.getParents(); return parents.hasNext() ? parents.next() : DriveApp.createFolder("BQQT PO CMS"); }
+function findResponseSheet_(book) { var sheets = book.getSheets(); for (var i = 0; i < sheets.length; i++) if (/form responses/i.test(sheets[i].getName())) return sheets[i]; return null; }
+function findBatch_(rows, number) { for (var i = 0; i < rows.length; i++) if (Number(rows[i].number) === Number(number)) return rows[i]; return null; }
+function countItems_(orders) { var total = 0; for (var i = 0; i < orders.length; i++) total += sumItemQty_(orders[i].items || []); return total; }
+function sumItemQty_(items) { var total = 0; for (var i = 0; i < items.length; i++) total += Math.max(1, Number(items[i].qty || 1)); return total; }
+function headerMapFromRow_(row) { var map = {}; for (var i = 0; i < row.length; i++) { var key = normalizeHeader_(row[i]); if (key && map[key] === undefined) map[key] = i; } return map; }
+function normalizeHeader_(value) { return String(value || "").trim().toLowerCase().replace(/\s+/g, " "); }
+function buyerKey_(name, email) { return normalizeHeader_(name) + "|" + normalizeHeader_(email); }
+function richTextLink_(richText, fallback) { var link = richText && richText.getLinkUrl ? richText.getLinkUrl() : ""; var value = String(fallback || ""); return link || (/^https?:\/\//i.test(value) ? value : ""); }
+function valueByHeaders_(row, map, names) { for (var i = 0; i < names.length; i++) { var key = normalizeHeader_(names[i]); if (map[key] !== undefined) return row[map[key]] || ""; } return ""; }
+function splitArticles_(value) { var text = String(value || "").replace(/\s+(?:dan|and)\s+/gi, "\n"); var parts = text.split(/\s*(?:,|;|\n)\s*/); var out = []; for (var i = 0; i < parts.length; i++) if (parts[i].trim()) out.push(parts[i].trim()); return out.length ? out : ["Manual item"]; }
+function splitCsv_(value) { var parts = String(value || "").split(","); var out = []; for (var i = 0; i < parts.length; i++) if (parts[i].trim()) out.push(parts[i].trim()); return out; }
+function normalizeSize_(value) { var size = String(value || "").trim().toUpperCase(); return ["M", "L", "XL", "XXL", "XXXL"].indexOf(size) >= 0 ? size : "OTHER"; }
+function numberFromDisplay_(value) { var text = String(value || "").replace(/[^0-9,.-]/g, ""); if (!text) return 0; if (text.indexOf(",") >= 0 && text.indexOf(".") >= 0) text = text.lastIndexOf(",") > text.lastIndexOf(".") ? text.replace(/\./g, "").replace(",", ".") : text.replace(/,/g, ""); else if ((text.match(/\./g) || []).length > 1) text = text.replace(/\./g, ""); else text = text.replace(",", "."); return Number(text) || 0; }
+function importDate_(value) { var text = String(value || "").trim(); var match = text.match(/^(\d{1,2})[\/-](\d{1,2})[\/-](\d{4})/); if (match) return match[3] + "-" + ("0" + match[2]).slice(-2) + "-" + ("0" + match[1]).slice(-2); var date = new Date(text); if (isNaN(date.getTime())) return ""; return Utilities.formatDate(date, Session.getScriptTimeZone(), "yyyy-MM-dd"); }
+function formatInteger_(value) { return String(Math.round(value)).replace(/\B(?=(\d{3})+(?!\d))/g, "."); }
+function spreadsheetUrl_(id) { return "https://docs.google.com/spreadsheets/d/" + id + "/edit"; }
+function setFormAccepting_(urlOrId, accepting) { if (!urlOrId) return; try { FormApp.openById(resolveFileId_(urlOrId)).setAcceptingResponses(Boolean(accepting)); } catch (error) { console.warn("Status Form gagal diubah: " + error.message); } }
+
+function resolveFileId_(urlOrId) {
+  var value = String(urlOrId || "").trim();
+  if (!value) return "";
+  if (/^[a-zA-Z0-9_-]{20,}$/.test(value)) return value;
+  for (var tries = 0; tries < 5; tries++) {
+    var match = value.match(/\/d\/([a-zA-Z0-9_-]+)/) || value.match(/[?&]id=([a-zA-Z0-9_-]+)/);
+    if (match) return match[1];
+    if (!/^https?:\/\//.test(value)) break;
+    var response = UrlFetchApp.fetch(value, { followRedirects: false, muteHttpExceptions: true });
+    var headers = response.getAllHeaders();
+    value = headers.Location || headers.location || (response.getFinalUrl && response.getFinalUrl()) || value;
+  }
+  throw new Error("ID Google tidak ditemukan dari URL yang diberikan.");
+}
+
+function resolveEditableFormId_(urlOrId) {
+  var value = String(urlOrId || "").trim();
+  if (/^[a-zA-Z0-9_-]{20,}$/.test(value)) return value;
+  if (/forms\.gle\//i.test(value) || /\/forms\/d\/e\//i.test(value) || /viewform/i.test(value)) {
+    throw new Error("Gunakan link editor Form: buka Form Batch 4, lalu salin URL yang berbentuk docs.google.com/forms/d/.../edit. Jangan pakai forms.gle.");
+  }
+  var match = value.match(/\/forms\/d\/([a-zA-Z0-9_-]{20,})/);
+  if (match) return match[1];
+  throw new Error("Link editor Form Batch 4 tidak valid.");
+}
