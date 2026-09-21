@@ -1,4 +1,4 @@
-# Cara Pasang BQQT PO Control v2.4
+# Cara Pasang BQQT PO Control v2.5
 
 Panduan ini dibuat pelan-pelan. Jangan loncat langkah.
 
@@ -17,15 +17,15 @@ Yang perlu disiapkan:
 1. Akun Google yang bisa membuka Form dan Sheet Batch 4.
 2. Akun GitHub.
 3. Akun Vercel.
-4. ZIP `BQQT_PO_CONTROL_VERCEL_v2.4_FINANCE_REPAIR.zip`.
+4. ZIP `BQQT_PO_CONTROL_VERCEL_v2.5_SHIPMENT_NOTE.zip`.
 
-## Jika v2.2 atau v2.3 sudah terpasang
+## Jika versi lama sudah terpasang
 
-1. Extract ZIP v2.4.
+1. Extract ZIP v2.5.
 2. Upload seluruh isi folder hasil extract ke repository GitHub yang sama.
 3. GitHub otomatis menandai file lama sebagai **changed**. Tidak ada tombol izin replace khusus.
 4. Klik **Commit changes** dan tunggu Vercel selesai deploy.
-5. Di project Apps Script `BQQT PO CMS BRIDGE`, ganti seluruh isi `Code.gs` dengan versi v2.4.
+5. Di project Apps Script `BQQT PO CMS BRIDGE`, ganti seluruh isi `Code.gs` dengan versi v2.5.
 6. Klik Save.
 7. Klik **Deploy → Manage deployments**.
 8. Klik ikon pensil pada deployment Web App.
@@ -33,11 +33,11 @@ Yang perlu disiapkan:
 10. Klik **Deploy**.
 11. URL `/exec`, data yang sudah diimpor, dan Environment Variables Vercel tetap sama.
 12. Login CMS lalu klik **Sync**.
-13. Buka **Keuangan → Import / perbaiki sheet lama**.
-14. Tempel link Sheet Keuangan lama yang sama.
-15. Klik **Preview transaksi**. Pastikan `Saldo IDR sumber` sesuai Excel.
-16. Klik **Import / perbaiki transaksi** satu kali.
-17. Saldo CMS akan dihitung ulang. Transaksi manual CMS tidak dihapus atau diubah.
+13. Buka **Order & Shipment**.
+14. Klik ikon pensil pada order Form atau order manual.
+15. Isi **Note Shipment (manual)**, lalu simpan.
+16. `Catatan dari Form` tetap hanya dibaca dan tidak berubah.
+17. Kolom `NOTE` di Sheet Shipment lama juga tetap tidak ditimpa oleh CMS.
 
 ## Jika memasang dari nol
 
@@ -106,7 +106,7 @@ Jangan mengedit Apps Script shipping yang sudah fix.
 2. Klik **New deployment**.
 3. Klik ikon roda gigi kecil.
 4. Pilih **Web app**.
-5. Description: `BQQT PO CMS v2.4`.
+5. Description: `BQQT PO CMS v2.5`.
 6. Execute as: **Me**.
 7. Who has access: **Anyone**.
 8. Klik **Deploy**.

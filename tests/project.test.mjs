@@ -57,6 +57,8 @@ test("legacy finance import repairs localized numbers without changing source", 
   assert.match(code, /function readLegacyFinanceImport_/);
   assert.match(code, /function numericValueByHeaders_/);
   assert.match(code, /numericValueByHeaders_\(rawValues\[r\]/);
+  assert.match(code, /headers\[normalizeHeader_\(aliases\[i\]\)\]/);
+  assert.doesNotMatch(code, /\bnormalize_\(/);
   assert.match(code, /existingValues\[rowIndex\]\[c\] = importedRow\[c\]/);
   assert.match(code, /FIN-IMPORT-/);
   assert.match(page, /Import atau perbaiki transaksi lama/);
@@ -104,6 +106,21 @@ test("manual orders support repeated item rows", () => {
   assert.match(page, /products\.map/);
   assert.match(code, /CMS_ORDER_ITEMS/);
   assert.match(code, /replaceItems_/);
+});
+
+test("shipment notes stay separate from Form notes and work for every order source", () => {
+  const page = read("app/page.tsx");
+  const code = read("google-apps-script/Code.gs");
+  const types = read("lib/types.ts");
+  assert.match(types, /shipmentNote\?: string/);
+  assert.match(code, /\"Shipping Status\", \"Shipment Note\"/);
+  assert.match(code, /shipmentNote: auto\[al\]\[9\]/);
+  assert.match(code, /shipmentNote: x\[10\]/);
+  assert.match(code, /String\(order\.shipmentNote \|\| \"\"\)/);
+  assert.match(page, /Catatan dari Form/);
+  assert.match(page, /Note Shipment \(manual\)/);
+  assert.match(page, /field\("shipmentNote"/);
+  assert.match(page, /<th>Note Shipment<\/th>/);
 });
 
 test("Buyer identities from source workbooks are not embedded", () => {

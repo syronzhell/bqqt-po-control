@@ -1,5 +1,5 @@
 /**
- * BQQT PO CONTROL v2.4 — safe hybrid bridge for Vercel CMS.
+ * BQQT PO CONTROL v2.5 — safe hybrid bridge for Vercel CMS.
  *
  * SAFETY CONTRACT
  * - V1 and Batch 4 are READ ONLY.
@@ -21,16 +21,16 @@ var CFG = {
 var TABLES = {
   BATCHES: { name: "CMS_BATCHES", headers: ["Batch ID", "Batch No", "Name", "Status", "Form URL", "Sheet URL", "Response Tab", "Opened At", "Closes At", "Color", "Notes", "Form ID", "Source Mode", "Created At"] },
   PRODUCTS: { name: "CMS_PRODUCTS", headers: ["Product ID", "Batch No", "Article", "Price IDR", "Price USD", "Sizes CSV", "Active", "Created At"] },
-  ORDERS: { name: "CMS_ORDERS", headers: ["Order ID", "Batch No", "Source", "Source Key", "Created At", "Name", "Email", "Phone", "Country", "Address", "Note", "Shipping Status"] },
+  ORDERS: { name: "CMS_ORDERS", headers: ["Order ID", "Batch No", "Source", "Source Key", "Created At", "Name", "Email", "Phone", "Country", "Address", "Note", "Shipping Status", "Shipment Note"] },
   ITEMS: { name: "CMS_ORDER_ITEMS", headers: ["Item ID", "Order ID", "Batch No", "Article", "Size", "Qty", "Price IDR", "Price USD"] },
-  OVERRIDES: { name: "CMS_ORDER_OVERRIDES", headers: ["Legacy Order ID", "Batch No", "Name", "Email", "Phone", "Country", "Address", "Note", "Shipping Status", "Items JSON", "Updated At"] },
+  OVERRIDES: { name: "CMS_ORDER_OVERRIDES", headers: ["Legacy Order ID", "Batch No", "Name", "Email", "Phone", "Country", "Address", "Note", "Shipping Status", "Items JSON", "Updated At", "Shipment Note"] },
   FINANCE: { name: "CMS_FINANCE", headers: ["Transaction ID", "Date", "Batch No", "Label", "Category", "Currency", "IDR In", "IDR Out", "USD Gross", "PayPal Fee", "USD Out", "USD Net", "PayPal Status", "Payment Method", "Order ID", "Note", "Created At"] },
   SETTINGS: { name: "CMS_SETTINGS", headers: ["Key", "Value", "Updated At"] },
   SOURCES: { name: "CMS_SOURCES", headers: ["Source", "File URL", "Access", "Purpose", "Registered At"] }
 };
 
 function doGet() {
-  return json_({ ok: true, service: "BQQT PO CONTROL v2.4", status: "ready", safety: "legacy-read-only" });
+  return json_({ ok: true, service: "BQQT PO CONTROL v2.5", status: "ready", safety: "legacy-read-only" });
 }
 
 function doPost(e) {
@@ -206,7 +206,7 @@ function saveManualOrder_(order) {
   var source = String(order.source || "MANUAL");
   if (source !== "FORM") source = "MANUAL";
   var createdAt = order.createdAt ? new Date(order.createdAt) : new Date();
-  var row = [orderId, batchNo, source, String(order.sourceKey || ("CMS:" + orderId)), createdAt, String(order.name || ""), String(order.email || ""), String(order.phone || ""), String(order.country || ""), String(order.address || ""), String(order.note || ""), String(order.shipping || "pending")];
+  var row = [orderId, batchNo, source, String(order.sourceKey || ("CMS:" + orderId)), createdAt, String(order.name || ""), String(order.email || ""), String(order.phone || ""), String(order.country || ""), String(order.address || ""), String(order.note || ""), String(order.shipping || "pending"), String(order.shipmentNote || "")];
   upsertRowById_(master.getSheetByName(TABLES.ORDERS.name), orderId, row);
   replaceItems_(master, orderId, batchNo, items);
   return { ok: true, message: "Order manual tersimpan di BQQT PO Master.", orderId: orderId };
@@ -226,7 +226,7 @@ function saveOrderOverride_(order) {
   var row = [
     id, batchNo, String(order.name || ""), String(order.email || ""), String(order.phone || ""),
     String(order.country || ""), String(order.address || ""), String(order.note || ""),
-    String(order.shipping || "pending"), JSON.stringify(items), new Date()
+    String(order.shipping || "pending"), JSON.stringify(items), new Date(), String(order.shipmentNote || "")
   ];
   upsertRowById_(ensureMaster_().getSheetByName(TABLES.OVERRIDES.name), id, row);
   return { ok: true, message: "Koreksi tersimpan di Master. Baris asli tetap utuh.", orderId: id };
@@ -248,6 +248,7 @@ function applyOrderOverrides_(master, orders) {
     orders[i].address = row[6];
     orders[i].note = row[7];
     orders[i].shipping = row[8] || "pending";
+    orders[i].shipmentNote = row[11] || orders[i].shipmentNote || "";
     orders[i].items = items;
     orders[i].article = items.map(function (item) { return item.article; }).join(", ");
     orders[i].size = items.map(function (item) { return item.size; }).join(", ");
@@ -422,7 +423,7 @@ function readLegacyFinanceImport_(url) {
 
 function numericValueByHeaders_(rawRow, displayRow, headers, aliases) {
   for (var i = 0; i < aliases.length; i++) {
-    var index = headers[normalize_(aliases[i])];
+    var index = headers[normalizeHeader_(aliases[i])];
     if (index === undefined) continue;
     var raw = rawRow[index];
     if (typeof raw === "number" && isFinite(raw)) return raw;
@@ -492,6 +493,13 @@ function ensureTable_(book, spec) {
     sheet.setFrozenRows(1);
     sheet.getRange(1, 1, 1, spec.headers.length).setBackground("#111111").setFontColor("#ffffff").setFontWeight("bold");
     sheet.autoResizeColumns(1, spec.headers.length);
+  } else {
+    // Safe schema upgrade: only fill newly appended header cells. Existing
+    // values and legacy source sheets are never shifted or rewritten.
+    var currentHeaders = sheet.getRange(1, 1, 1, Math.max(sheet.getLastColumn(), spec.headers.length)).getDisplayValues()[0];
+    for (var h = 0; h < spec.headers.length; h++) {
+      if (!currentHeaders[h]) sheet.getRange(1, h + 1).setValue(spec.headers[h]);
+    }
   }
   return sheet;
 }
@@ -584,7 +592,7 @@ function orderFromParts_(row, items) {
   return {
     id: row[0], batch: Number(row[1]), source: row[2] || "MANUAL", sourceKey: row[3] || "", createdAt: row[4] || "",
     name: row[5] || "", email: row[6] || "", phone: row[7] || "", country: row[8] || "", address: row[9] || "",
-    note: row[10] || "", shipping: row[11] || "pending", legacyLocked: false, items: items,
+    note: row[10] || "", shipping: row[11] || "pending", shipmentNote: row[12] || "", legacyLocked: false, items: items,
     article: items.map(function (item) { return item.article; }).join(", "), size: items.map(function (item) { return item.size; }).join(", "), qty: sumItemQty_(items)
   };
 }
@@ -670,12 +678,20 @@ function readLegacyOrders_(sheetId, batchNo) {
     var shipmentRows = Math.max(1, shipment.getLastRow() - 3);
     var auto = shipment.getRange(4, 2, shipmentRows, 12).getDisplayValues();
     var autoLabelLinks = shipment.getRange(4, 13, shipmentRows, 1).getRichTextValues();
-    var labelsByBuyer = {};
+    var shipmentByBuyer = {};
     for (var al = 0; al < auto.length; al++) {
       if (!auto[al][0]) continue;
-      labelsByBuyer[buyerKey_(auto[al][0], auto[al][4])] = richTextLink_(autoLabelLinks[al][0], auto[al][11]);
+      shipmentByBuyer[buyerKey_(auto[al][0], auto[al][4])] = {
+        labelUrl: richTextLink_(autoLabelLinks[al][0], auto[al][11]),
+        shipmentNote: auto[al][9] || ""
+      };
     }
-    for (var oi = 0; oi < orders.length; oi++) orders[oi].labelUrl = labelsByBuyer[buyerKey_(orders[oi].name, orders[oi].email)] || "";
+    for (var oi = 0; oi < orders.length; oi++) {
+      var shipmentData = shipmentByBuyer[buyerKey_(orders[oi].name, orders[oi].email)];
+      if (!shipmentData) continue;
+      orders[oi].labelUrl = shipmentData.labelUrl || "";
+      orders[oi].shipmentNote = shipmentData.shipmentNote || "";
+    }
 
     var manual = shipment.getRange(4, 16, shipmentRows, 12).getDisplayValues();
     var manualLabelLinks = shipment.getRange(4, 27, shipmentRows, 1).getRichTextValues();
@@ -687,7 +703,7 @@ function readLegacyOrders_(sheetId, batchNo) {
       var manualItems = [];
       for (var ma = 0; ma < manualArticles.length; ma++) manualItems.push({ id: "", article: manualArticles[ma], size: x[8] || "", qty: manualArticles.length === 1 ? manualQty : 1, priceIdr: 0, priceUsd: 0 });
       orders.push(legacyOrder_("LEGACY-B" + batchNo + "-M-" + (m + 4), batchNo, "MANUAL LAMA", m + 4, {
-        name: x[1] || "Manual order", address: x[2], phone: x[3], country: x[4], email: x[5], note: "", items: manualItems, labelUrl: richTextLink_(manualLabelLinks[m][0], x[11])
+        name: x[1] || "Manual order", address: x[2], phone: x[3], country: x[4], email: x[5], note: "", shipmentNote: x[10] || "", items: manualItems, labelUrl: richTextLink_(manualLabelLinks[m][0], x[11])
       }));
     }
   }
@@ -697,7 +713,7 @@ function readLegacyOrders_(sheetId, batchNo) {
 function legacyOrder_(id, batchNo, source, row, data) {
   return {
     id: id, batch: batchNo, source: source, row: row, sourceKey: id, createdAt: "", name: data.name || "", email: data.email || "",
-    phone: data.phone || "", country: data.country || "", address: data.address || "", note: data.note || "", shipping: "pending",
+    phone: data.phone || "", country: data.country || "", address: data.address || "", note: data.note || "", shipmentNote: data.shipmentNote || "", shipping: "pending",
     legacyLocked: true, items: data.items || [], article: (data.items || []).map(function (item) { return item.article; }).join(", "),
     size: (data.items || []).map(function (item) { return item.size; }).join(", "), qty: sumItemQty_(data.items || []),
     labelUrl: data.labelUrl || "", proofUrl: data.proofUrl || "", hasOverride: false

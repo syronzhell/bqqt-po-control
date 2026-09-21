@@ -1,4 +1,4 @@
-# BQQT PO Control v2.4
+# BQQT PO Control v2.5
 
 CMS pribadi untuk mengelola preorder kaos per batch di Vercel.
 
@@ -31,6 +31,8 @@ CMS pribadi untuk mengelola preorder kaos per batch di Vercel.
 - Kurs USD ke IDR bisa diedit dari CMS dan disimpan di Master.
 - Bukti transfer buyer dibaca dari kolom `Upload Proof of Payment` tanpa mengubah Form Response.
 - Bukti transfer tampil di Order & Shipment serta transaksi keuangan yang tertaut/cocok dengan buyer.
+- `Catatan Form` dan `Note Shipment` dipisahkan. Note Shipment dapat diisi manual untuk order Form maupun order manual.
+- Note Shipment lama dibaca dari kolom `NOTE` pada tab `Shipment`, sedangkan koreksi baru disimpan aman di Master.
 - Report saldo IDR dan USD tetap dipisah.
 - Login admin server-side untuk deployment Vercel.
 
