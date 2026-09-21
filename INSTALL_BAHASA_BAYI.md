@@ -1,4 +1,4 @@
-# Cara Pasang BQQT PO Control v2.5
+# Cara Pasang BQQT PO Control v2.7
 
 Panduan ini dibuat pelan-pelan. Jangan loncat langkah.
 
@@ -17,27 +17,26 @@ Yang perlu disiapkan:
 1. Akun Google yang bisa membuka Form dan Sheet Batch 4.
 2. Akun GitHub.
 3. Akun Vercel.
-4. ZIP `BQQT_PO_CONTROL_VERCEL_v2.5_SHIPMENT_NOTE.zip`.
+4. ZIP `BQQT_PO_CONTROL_VERCEL_v2.7_PWA_NOTIFICATIONS.zip`.
 
 ## Jika versi lama sudah terpasang
 
-1. Extract ZIP v2.5.
+1. Extract ZIP v2.7. Paket ini sudah termasuk semua fitur v2.6.
 2. Upload seluruh isi folder hasil extract ke repository GitHub yang sama.
 3. GitHub otomatis menandai file lama sebagai **changed**. Tidak ada tombol izin replace khusus.
 4. Klik **Commit changes** dan tunggu Vercel selesai deploy.
-5. Di project Apps Script `BQQT PO CMS BRIDGE`, ganti seluruh isi `Code.gs` dengan versi v2.5.
-6. Klik Save.
-7. Klik **Deploy → Manage deployments**.
-8. Klik ikon pensil pada deployment Web App.
-9. Pada **Version**, pilih **New version**.
-10. Klik **Deploy**.
-11. URL `/exec`, data yang sudah diimpor, dan Environment Variables Vercel tetap sama.
+5. Di project Apps Script `BQQT PO CMS BRIDGE`, ganti seluruh isi `Code.gs` dengan versi v2.7.
+6. Ganti juga isi `appsscript.json` memakai file v2.7 karena notifikasi membutuhkan izin membuat trigger.
+7. Klik Save.
+8. Klik **Deploy → Manage deployments**.
+9. Klik ikon pensil pada deployment Web App.
+10. Pada **Version**, pilih **New version**, lalu klik **Deploy** dan izinkan akses jika Google meminta lagi.
+11. URL `/exec`, data lama, dan Environment Variables Vercel tetap sama.
 12. Login CMS lalu klik **Sync**.
-13. Buka **Order & Shipment**.
-14. Klik ikon pensil pada order Form atau order manual.
-15. Isi **Note Shipment (manual)**, lalu simpan.
-16. `Catatan dari Form` tetap hanya dibaca dan tidak berubah.
-17. Kolom `NOTE` di Sheet Shipment lama juga tetap tidak ditimpa oleh CMS.
+13. Di iPhone, buka CMS melalui Safari → Share → **Add to Home Screen**.
+14. Buka ikon **BQQT PO**, login, lalu tekan **Aktifkan notifikasi**.
+15. Tekan **Allow** saat iPhone meminta izin. Notifikasi tes akan dikirim.
+16. Order Form dan input manual berikutnya akan mengirim push tanpa mengubah Form Response atau Shipment lama.
 
 ## Jika memasang dari nol
 
@@ -106,7 +105,7 @@ Jangan mengedit Apps Script shipping yang sudah fix.
 2. Klik **New deployment**.
 3. Klik ikon roda gigi kecil.
 4. Pilih **Web app**.
-5. Description: `BQQT PO CMS v2.5`.
+5. Description: `BQQT PO CMS v2.7`.
 6. Execute as: **Me**.
 7. Who has access: **Anyone**.
 8. Klik **Deploy**.

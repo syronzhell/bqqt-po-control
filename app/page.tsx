@@ -42,6 +42,28 @@ async function cms(action: string, payload: Record<string, unknown> = {}) {
   return data;
 }
 
+function base64UrlBytes(value: string) {
+  const padded = value.replace(/-/g, "+").replace(/_/g, "/") + "===".slice((value.length + 3) % 4);
+  const binary = atob(padded);
+  return Uint8Array.from(binary, (char) => char.charCodeAt(0));
+}
+
+function bytesBase64Url(bytes: Uint8Array) {
+  let binary = "";
+  for (const byte of bytes) binary += String.fromCharCode(byte);
+  return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
+}
+
+async function generateVapidKeys() {
+  const pair = await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, true, ["sign", "verify"]) as CryptoKeyPair;
+  const publicJwk = await crypto.subtle.exportKey("jwk", pair.publicKey);
+  const privateJwk = await crypto.subtle.exportKey("jwk", pair.privateKey);
+  if (!publicJwk.x || !publicJwk.y || !privateJwk.d) throw new Error("Browser gagal membuat kunci notifikasi.");
+  const x = base64UrlBytes(publicJwk.x); const y = base64UrlBytes(publicJwk.y);
+  const publicBytes = new Uint8Array(65); publicBytes[0] = 4; publicBytes.set(x, 1); publicBytes.set(y, 33);
+  return { publicKey: bytesBase64Url(publicBytes), privateKey: privateJwk.d };
+}
+
 const idr = new Intl.NumberFormat("id-ID", { style: "currency", currency: "IDR", maximumFractionDigits: 0 });
 const usd = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", minimumFractionDigits: 2 });
 
@@ -116,6 +138,7 @@ export default function Home() {
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState("");
   const [mobileNav, setMobileNav] = useState(false);
+  const [generateOpen, setGenerateOpen] = useState(false);
 
   useEffect(() => {
     fetch("/api/auth/session", { cache: "no-store" })
@@ -127,6 +150,15 @@ export default function Home() {
   useEffect(() => {
     if (authenticated) void refresh();
   }, [authenticated]);
+
+  useEffect(() => {
+    if ("serviceWorker" in navigator) void navigator.serviceWorker.register("/sw.js").catch(() => undefined);
+    const params = new URLSearchParams(window.location.search);
+    if (params.get("open") === "orders") {
+      setView("orders");
+      if ("clearAppBadge" in navigator) void (navigator as Navigator & { clearAppBadge: () => Promise<void> }).clearAppBadge().catch(() => undefined);
+    }
+  }, []);
 
   useEffect(() => {
     const context = document.modelContext;
@@ -151,7 +183,7 @@ export default function Home() {
       inputSchema: { type: "object", properties: {}, additionalProperties: false },
       annotations: { readOnlyHint: true, untrustedContentHint: false },
       execute: () => {
-        setView("generate");
+        setGenerateOpen(true);
         return { staged: true, nextStep: "Review batch details and products, then press Generate batch." };
       },
     }, { signal: lifecycle.signal })).catch(() => undefined);
@@ -207,20 +239,21 @@ export default function Home() {
       <main className="main-area">
         <header className="topbar">
           <div className="topbar-left"><button className="icon-button mobile-only" onClick={() => setMobileNav(true)} aria-label="Buka menu"><Icon name="menu" /></button><span className="crumb">PERSONAL BQQT / <b>PO CONTROL</b></span></div>
-          <div className="top-actions"><button className="button ghost" onClick={refresh} disabled={busy}><Icon name="sync" />{busy ? "Syncing…" : "Sync"}</button><button className="button primary" onClick={() => setView("generate")}><Icon name="plus" />Generate batch</button></div>
+          <div className="top-actions"><NotificationButton flash={flash}/><button className="button ghost" onClick={refresh} disabled={busy}><Icon name="sync" />{busy ? "Syncing…" : "Sync"}</button><button className="button primary" onClick={() => setGenerateOpen(true)}><Icon name="plus" />Generate batch</button></div>
         </header>
 
         {notice && <div className="toast"><Icon name="check" />{notice}</div>}
         <div className="page-wrap">
+          <InstallHint/>
           {!snapshot ? <DashboardSkeleton /> : <>
-            {view === "overview" && <Overview data={snapshot} onNavigate={setView} />}
+            {view === "overview" && <Overview data={snapshot} onNavigate={(target) => target === "generate" ? setGenerateOpen(true) : setView(target)} />}
             {view === "batches" && <Batches data={snapshot} setData={setSnapshot} flash={flash} />}
             {view === "orders" && <Orders data={snapshot} setData={setSnapshot} flash={flash} />}
             {view === "finance" && <Finance data={snapshot} setData={setSnapshot} flash={flash} />}
-            {view === "generate" && <GenerateBatch data={snapshot} setData={setSnapshot} navigate={setView} flash={flash} />}
-            {view === "settings" && <Settings data={snapshot} refresh={refresh} flash={flash} />}
           </>}
         </div>
+        {snapshot && generateOpen && <div className="modal-backdrop file-modal-backdrop" onMouseDown={() => setGenerateOpen(false)}><section className="drawer batch-generator-modal" onMouseDown={(event) => event.stopPropagation()}><div className="drawer-head modal-only-head"><div><span className="kicker">INPUT POPUP</span><h2>Generate batch baru</h2></div><button type="button" className="icon-button" onClick={() => setGenerateOpen(false)}><Icon name="close"/></button></div><GenerateBatch data={snapshot} setData={setSnapshot} navigate={(target) => { setGenerateOpen(false); setView(target); }} flash={flash}/></section></div>}
+        {snapshot && view === "settings" && <div className="modal-backdrop file-modal-backdrop" onMouseDown={() => setView("overview")}><section className="drawer settings-modal" onMouseDown={(event) => event.stopPropagation()}><div className="drawer-head modal-only-head"><div><span className="kicker">INPUT POPUP</span><h2>Pengaturan koneksi Google</h2></div><button type="button" className="icon-button" onClick={() => setView("overview")}><Icon name="close"/></button></div><Settings data={snapshot} refresh={refresh} flash={flash}/></section></div>}
       </main>
     </div>
   );
@@ -228,6 +261,56 @@ export default function Home() {
 
 function Splash() {
   return <div className="splash"><div className="brand-mark large">B</div><span>LOADING CONTROL ROOM</span></div>;
+}
+
+function NotificationButton({ flash }: { flash: (message: string) => void }) {
+  const [busy, setBusy] = useState(false);
+  const [enabled, setEnabled] = useState(false);
+  useEffect(() => {
+    if (!("serviceWorker" in navigator) || !("PushManager" in window)) return;
+    navigator.serviceWorker.ready.then((registration) => registration.pushManager.getSubscription()).then((subscription) => setEnabled(Boolean(subscription))).catch(() => undefined);
+  }, []);
+  async function enable() {
+    if (!("serviceWorker" in navigator) || !("PushManager" in window) || !("Notification" in window)) return flash("Browser ini belum mendukung notifikasi aplikasi.");
+    const standalone = window.matchMedia("(display-mode: standalone)").matches || Boolean((navigator as Navigator & { standalone?: boolean }).standalone);
+    const isiPhone = /iPhone|iPad|iPod/i.test(navigator.userAgent);
+    if (isiPhone && !standalone) return flash("Di iPhone: Safari → Share → Add to Home Screen, lalu buka ikon BQQT PO.");
+    setBusy(true);
+    try {
+      const registration = await navigator.serviceWorker.register("/sw.js");
+      let configResponse = await fetch("/api/push/config", { cache: "no-store" });
+      let config = await configResponse.json();
+      if (!config.configured) {
+        const keys = await generateVapidKeys();
+        configResponse = await fetch("/api/push/config", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(keys) });
+        config = await configResponse.json();
+      }
+      if (!configResponse.ok || !config.publicKey) throw new Error(config.message || "Konfigurasi notifikasi gagal.");
+      const permission = Notification.permission === "default" ? await Notification.requestPermission() : Notification.permission;
+      if (permission !== "granted") throw new Error("Izin notifikasi belum diberikan.");
+      const current = await registration.pushManager.getSubscription();
+      const subscription = current || await registration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: base64UrlBytes(config.publicKey) });
+      const response = await fetch("/api/push/subscribe", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ subscription: subscription.toJSON(), userAgent: navigator.userAgent }) });
+      const result = await response.json();
+      if (!response.ok || result.ok === false) throw new Error(result.message || "Perangkat gagal didaftarkan.");
+      setEnabled(true);
+      await cms("testPush").catch(() => undefined);
+      flash("Notifikasi aktif. Tes notifikasi sedang dikirim.");
+    } catch (error) { flash(error instanceof Error ? error.message : "Notifikasi gagal diaktifkan."); }
+    finally { setBusy(false); }
+  }
+  return <button className={`button notification-button ${enabled ? "notification-on" : "ghost"}`} onClick={enable} disabled={busy || enabled} title={enabled ? "Notifikasi order aktif" : "Aktifkan notifikasi order"}><Icon name="bell"/><span>{busy ? "Menyiapkan…" : enabled ? "Notifikasi aktif" : "Aktifkan notifikasi"}</span></button>;
+}
+
+function InstallHint() {
+  const [visible, setVisible] = useState(false);
+  useEffect(() => {
+    const isiPhone = /iPhone|iPad|iPod/i.test(navigator.userAgent);
+    const standalone = window.matchMedia("(display-mode: standalone)").matches || Boolean((navigator as Navigator & { standalone?: boolean }).standalone);
+    setVisible(isiPhone && !standalone && sessionStorage.getItem("bqqt-install-hint") !== "hidden");
+  }, []);
+  if (!visible) return null;
+  return <div className="install-hint"><div className="brand-mark">B</div><div><b>Pasang sebagai aplikasi iPhone</b><span>Safari → Share → Add to Home Screen. Setelah itu buka ikon BQQT PO dan aktifkan notifikasi.</span></div><button className="icon-button" onClick={() => { sessionStorage.setItem("bqqt-install-hint", "hidden"); setVisible(false); }} aria-label="Tutup panduan install"><Icon name="close"/></button></div>;
 }
 
 function Login({ onSuccess }: { onSuccess: () => void }) {
@@ -289,7 +372,13 @@ function Orders({ data, setData, flash }: { data: Snapshot; setData: (data: Snap
   const [query, setQuery] = useState("");
   const [source, setSource] = useState("ALL");
   const [selected, setSelected] = useState<Order | null>(null);
+  const [preview, setPreview] = useState<{ order: Order; kind: "proof" | "label" } | null>(null);
+  const [checked, setChecked] = useState<string[]>([]);
+  const [downloading, setDownloading] = useState(false);
   const filtered = useMemo(() => data.orders.filter((order) => (source === "ALL" || (source === "FORM" ? order.source === "FORM" : order.source !== "FORM")) && `${order.name} ${order.email} ${order.article} ${order.country} ${order.note || ""} ${order.shipmentNote || ""}`.toLowerCase().includes(query.toLowerCase())), [data.orders, query, source]);
+  const labelOrders = data.orders.filter((order) => order.labelUrl);
+  const filteredLabelIds = filtered.filter((order) => order.labelUrl).map((order) => order.id);
+  const allFilteredChecked = filteredLabelIds.length > 0 && filteredLabelIds.every((id) => checked.includes(id));
   async function save(order: Order) {
     const normalized = { ...order, article: order.items.map((item) => item.article).join(", "), size: order.items.map((item) => item.size).join(", "), qty: order.items.reduce((sum, item) => sum + Number(item.qty || 0), 0) };
     const result = await cms("updateOrder", { order: normalized });
@@ -302,11 +391,42 @@ function Orders({ data, setData, flash }: { data: Snapshot; setData: (data: Snap
     const first = data.products[0];
     setSelected({ id: `NEW-${Date.now()}`, batch: data.activeBatch, source: "MANUAL", name: "", email: "", phone: "", address: "", country: "", article: first?.article || "", size: first?.sizes[0] || "M", qty: 1, shipping: "pending", note: "", shipmentNote: "", legacyLocked: false, items: [{ article: first?.article || "", size: first?.sizes[0] || "M", qty: 1 }] });
   }
-  return <><PageTitle kicker="ORDER & SHIPMENT" title={`Batch ${data.activeBatch}: ${data.orders.length} order.`} copy="Catatan Form tetap dibaca otomatis. Note Shipment bisa diisi manual di CMS tanpa mengubah Sheet lama." actions={<button className="button primary" onClick={createManual}><Icon name="plus"/>Input manual</button>}/><section className="panel table-panel"><div className="table-toolbar"><div className="search-box"><Icon name="search"/><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Cari nama, artikel, note…"/></div><div className="segmented"><button className={source === "ALL" ? "active" : ""} onClick={() => setSource("ALL")}>Semua</button><button className={source === "FORM" ? "active" : ""} onClick={() => setSource("FORM")}>Form</button><button className={source === "MANUAL" ? "active" : ""} onClick={() => setSource("MANUAL")}>Manual</button></div></div><div className="table-scroll"><table><thead><tr><th>Buyer</th><th>Sumber</th><th>Negara</th><th>Artikel</th><th>Size</th><th>Qty</th><th>Note Shipment</th><th>Bukti TF</th><th>Label</th><th></th></tr></thead><tbody>{filtered.map((order) => <tr key={order.id}><td><b>{order.name}</b><span>{order.email}</span></td><td><span className={`source-pill ${order.source === "FORM" ? "auto" : "manual"}`}>{order.source}</span>{order.hasOverride ? <span className="locked-text">KOREKSI CMS</span> : order.legacyLocked && <span className="locked-text">SUMBER LAMA</span>}</td><td>{order.country}</td><td className="article-cell">{order.items.map((item, index) => <span className="item-line" key={`${item.article}-${item.size}-${index}`}>{item.qty}× {item.article}</span>)}</td><td>{order.items.map((item, index) => <b className="item-line" key={`${item.article}-${item.size}-${index}`}>{item.size || "—"}</b>)}</td><td>{order.qty}</td><td className="shipment-note-cell">{order.shipmentNote ? <span>{order.shipmentNote}</span> : "—"}</td><td>{order.proofUrl ? <a className="proof-link" href={order.proofUrl} target="_blank" rel="noreferrer"><Icon name="external"/>Lihat</a> : "—"}</td><td>{order.labelUrl ? <a className="table-link" href={order.labelUrl} target="_blank" rel="noreferrer">Buka</a> : "—"}</td><td><button className="icon-button" onClick={() => setSelected(order)} aria-label={`${order.legacyLocked ? "Koreksi" : "Edit"} ${order.name}`}><Icon name="edit"/></button></td></tr>)}</tbody></table></div>{filtered.length === 0 && <div className="empty-state">Tidak ada order yang cocok.</div>}</section>{selected && <OrderEditor order={selected} products={data.products} onClose={() => setSelected(null)} onSave={save}/>}</>;
+  function toggleAllFiltered() {
+    if (allFilteredChecked) setChecked(checked.filter((id) => !filteredLabelIds.includes(id)));
+    else setChecked(Array.from(new Set([...checked, ...filteredLabelIds])));
+  }
+  function toggleOne(id: string) { setChecked(checked.includes(id) ? checked.filter((item) => item !== id) : [...checked, id]); }
+  async function downloadLabels(orderIds: string[]) {
+    if (!orderIds.length) return flash("Pilih minimal satu order yang sudah punya label.");
+    setDownloading(true);
+    try {
+      const response = await fetch("/api/order-files", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ orderIds, batch: data.activeBatch }) });
+      if (!response.ok) { const error = await response.json().catch(() => ({})); throw new Error(error.message || "PDF label gagal dibuat."); }
+      const blob = await response.blob();
+      const url = URL.createObjectURL(blob);
+      const anchor = document.createElement("a"); anchor.href = url; anchor.download = `BQQT-label-batch-${data.activeBatch}.pdf`; anchor.click();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1500);
+      flash(`${orderIds.length} label digabung menjadi satu PDF.`);
+    } catch (error) { flash(error instanceof Error ? error.message : "Download label gagal."); }
+    finally { setDownloading(false); }
+  }
+  return <>
+    <PageTitle kicker="ORDER & SHIPMENT" title={`Batch ${data.activeBatch}: ${data.orders.length} order.`} copy="Preview bukti dan label sekarang tetap di dalam CMS. Label bisa digabung menjadi satu PDF." actions={<><button className="button outline" disabled={!checked.length || downloading} onClick={() => downloadLabels(checked)}><Icon name="download"/>{downloading ? "Menyiapkan…" : `Download terpilih (${checked.length})`}</button><button className="button outline" disabled={!labelOrders.length || downloading} onClick={() => downloadLabels(labelOrders.map((order) => order.id))}><Icon name="download"/>Download semua</button><button className="button primary" onClick={createManual}><Icon name="plus"/>Input manual</button></>}/>
+    <section className="panel table-panel"><div className="table-toolbar"><div className="search-box"><Icon name="search"/><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Cari nama, artikel, note…"/></div><div className="segmented"><button className={source === "ALL" ? "active" : ""} onClick={() => setSource("ALL")}>Semua</button><button className={source === "FORM" ? "active" : ""} onClick={() => setSource("FORM")}>Form</button><button className={source === "MANUAL" ? "active" : ""} onClick={() => setSource("MANUAL")}>Manual</button></div></div><div className="table-scroll"><table><thead><tr><th className="check-column"><input type="checkbox" checked={allFilteredChecked} onChange={toggleAllFiltered} aria-label="Pilih semua label yang terlihat"/></th><th>Buyer</th><th>Sumber</th><th>Negara</th><th>Artikel</th><th>Size</th><th>Qty</th><th>Note Shipment</th><th>Bukti TF</th><th>Label</th><th></th></tr></thead><tbody>{filtered.map((order) => <tr key={order.id}><td className="check-column"><input type="checkbox" disabled={!order.labelUrl} checked={checked.includes(order.id)} onChange={() => toggleOne(order.id)} aria-label={`Pilih label ${order.name}`}/></td><td><b>{order.name}</b><span>{order.email}</span></td><td><span className={`source-pill ${order.source === "FORM" ? "auto" : "manual"}`}>{order.source}</span>{order.hasOverride ? <span className="locked-text">KOREKSI CMS</span> : order.legacyLocked && <span className="locked-text">SUMBER LAMA</span>}</td><td>{order.country}</td><td className="article-cell">{order.items.map((item, index) => <span className="item-line" key={`${item.article}-${item.size}-${index}`}>{item.qty}× {item.article}</span>)}</td><td>{order.items.map((item, index) => <b className="item-line" key={`${item.article}-${item.size}-${index}`}>{item.size || "—"}</b>)}</td><td>{order.qty}</td><td className="shipment-note-cell">{order.shipmentNote ? <span>{order.shipmentNote}</span> : "—"}</td><td>{order.proofUrl ? <button className="proof-link" onClick={() => setPreview({ order, kind: "proof" })}><Icon name="external"/>Cek</button> : "—"}</td><td>{order.labelUrl ? <button className="table-link button-link" onClick={() => setPreview({ order, kind: "label" })}>Cek label</button> : "—"}</td><td><button className="icon-button" onClick={() => setSelected(order)} aria-label={`${order.legacyLocked ? "Koreksi" : "Edit"} ${order.name}`}><Icon name="edit"/></button></td></tr>)}</tbody></table></div>{filtered.length === 0 && <div className="empty-state">Tidak ada order yang cocok.</div>}</section>
+    {selected && <OrderEditor order={selected} products={data.products} onClose={() => setSelected(null)} onSave={save}/>} 
+    {preview && <FilePreviewModal order={preview.order} kind={preview.kind} onClose={() => setPreview(null)}/>} 
+  </>;
+}
+
+function FilePreviewModal({ order, kind, onClose }: { order: Order; kind: "proof" | "label"; onClose: () => void }) {
+  const query = `orderId=${encodeURIComponent(order.id)}&batch=${order.batch}&kind=${kind}`;
+  const title = kind === "proof" ? "Bukti transfer" : "Label pengiriman";
+  return <div className="modal-backdrop file-modal-backdrop" onMouseDown={onClose}><section className="file-modal" onMouseDown={(event) => event.stopPropagation()}><div className="drawer-head"><div><span className="kicker">FILE PREVIEW / BATCH {order.batch}</span><h2>{title} — {order.name}</h2></div><button type="button" className="icon-button" onClick={onClose}><Icon name="close"/></button></div><div className="file-preview-frame"><iframe src={`/api/order-files?${query}`} title={`${title} ${order.name}`}/></div><div className="drawer-actions"><button type="button" className="button ghost" onClick={onClose}>Tutup</button><a className="button primary" href={`/api/order-files?${query}&download=1`}><Icon name="download"/>Download {kind === "proof" ? "bukti" : "label"}</a></div></section></div>;
 }
 
 function OrderEditor({ order, products, onClose, onSave }: { order: Order; products: Product[]; onClose: () => void; onSave: (order: Order) => Promise<void> }) {
   const [draft, setDraft] = useState({ ...order, items: order.items.map((item) => ({ ...item })) }); const [busy, setBusy] = useState(false);
+  const [proofOpen, setProofOpen] = useState(false);
   function field(key: keyof Order, value: string) { setDraft({ ...draft, [key]: value }); }
   function updateItem(index: number, key: keyof OrderItem, value: string | number) {
     const items = draft.items.map((item, i) => i === index ? { ...item, [key]: value } : item);
@@ -318,29 +438,31 @@ function OrderEditor({ order, products, onClose, onSave }: { order: Order; produ
   }
   function sizesFor(article: string) { return products.find((item) => item.article === article)?.sizes || ["M", "L", "XL", "XXL", "Other"]; }
   async function submit(event: FormEvent) { event.preventDefault(); setBusy(true); await onSave(draft).finally(() => setBusy(false)); }
-  return <div className="modal-backdrop" onMouseDown={onClose}><form className="drawer wide-drawer" onSubmit={submit} onMouseDown={(event) => event.stopPropagation()}><div className="drawer-head"><div><span className="kicker">{order.legacyLocked ? "KOREKSI AMAN" : "MANUAL"} / BATCH {order.batch}</span><h2>{order.id.startsWith("NEW-") ? "Input order" : order.legacyLocked ? "Koreksi order" : "Edit order"}</h2></div><button type="button" className="icon-button" onClick={onClose}><Icon name="close"/></button></div>{order.legacyLocked && <div className="safe-edit-note"><b>Data asli tidak berubah.</b><span>Note Shipment disimpan di Master dan tidak menimpa Form Response atau Shipment lama.</span></div>}{order.proofUrl && <div className="proof-card"><div><span className="eyebrow">PAYMENT PROOF</span><b>Bukti transfer buyer tersedia.</b><small>Dibaca langsung dari Form Response. File asli tidak dipindahkan.</small></div><a className="button outline" href={order.proofUrl} target="_blank" rel="noreferrer"><Icon name="external"/>Lihat bukti TF</a></div>}<div className="form-grid"><Field label="Nama"><input required value={draft.name} onChange={(e) => field("name", e.target.value)}/></Field><Field label="Email"><input type="email" value={draft.email} onChange={(e) => field("email", e.target.value)}/></Field><Field label="WhatsApp"><input value={draft.phone || ""} onChange={(e) => field("phone", e.target.value)}/></Field><Field label="Negara"><input value={draft.country} onChange={(e) => field("country", e.target.value)}/></Field><Field label="Alamat" wide><textarea value={draft.address || ""} onChange={(e) => field("address", e.target.value)}/></Field></div><div className="item-editor"><div className="section-title-row"><div><span className="eyebrow">ARTIKEL BUYER</span><h3>{draft.items.length} baris item</h3></div><button type="button" className="button outline small" onClick={() => setDraft({ ...draft, items: [...draft.items, { article: products[0]?.article || "", size: products[0]?.sizes[0] || "M", qty: 1 }] })}><Icon name="plus"/>Tambah artikel</button></div>{draft.items.map((item, index) => <div className="manual-item-row" key={index}><span>{String(index + 1).padStart(2,"0")}</span><Field label="Artikel"><select required value={item.article} onChange={(e) => updateItem(index, "article", e.target.value)}><option value="">Pilih artikel</option>{!products.some((product) => product.article === item.article) && item.article && <option value={item.article}>{item.article}</option>}{products.map((product) => <option key={product.id} value={product.article}>{product.article}</option>)}</select></Field><Field label="Size"><select value={item.size} onChange={(e) => updateItem(index, "size", e.target.value)}>{!sizesFor(item.article).includes(item.size) && item.size && <option>{item.size}</option>}{sizesFor(item.article).map((size) => <option key={size}>{size}</option>)}</select></Field><Field label="Qty"><input type="number" min="1" max="99" value={item.qty} onChange={(e) => updateItem(index, "qty", Number(e.target.value))}/></Field><button type="button" className="icon-button danger" disabled={draft.items.length === 1} onClick={() => setDraft({ ...draft, items: draft.items.filter((_, i) => i !== index) })}><Icon name="close"/></button></div>)}</div><div className="form-grid">{order.source === "FORM" ? <Field label="Catatan dari Form" wide hint="Dibaca otomatis. Tidak diubah oleh Note Shipment."><textarea value={draft.note || ""} readOnly/></Field> : <Field label="Catatan order" wide><textarea value={draft.note || ""} onChange={(e) => field("note", e.target.value)}/></Field>}<Field label="Note Shipment (manual)" wide hint="Untuk size pengganti, gabung paket, packing, atau instruksi kirim."><textarea value={draft.shipmentNote || ""} onChange={(e) => field("shipmentNote", e.target.value)} placeholder="Contoh: Ganti XXL / gabung paket / cek alamat"/></Field></div><div className="drawer-actions"><button type="button" className="button ghost" onClick={onClose}>Batal</button><button className="button primary" disabled={busy}>{busy ? "Menyimpan…" : order.legacyLocked ? "Simpan koreksi" : "Simpan ke Master"}</button></div></form></div>;
+  return <><div className="modal-backdrop" onMouseDown={onClose}><form className="drawer wide-drawer" onSubmit={submit} onMouseDown={(event) => event.stopPropagation()}><div className="drawer-head"><div><span className="kicker">{order.legacyLocked ? "KOREKSI AMAN" : "MANUAL"} / BATCH {order.batch}</span><h2>{order.id.startsWith("NEW-") ? "Input order" : order.legacyLocked ? "Koreksi order" : "Edit order"}</h2></div><button type="button" className="icon-button" onClick={onClose}><Icon name="close"/></button></div>{order.legacyLocked && <div className="safe-edit-note"><b>Data asli tidak berubah.</b><span>Note Shipment disimpan di Master dan tidak menimpa Form Response atau Shipment lama.</span></div>}{order.proofUrl && <div className="proof-card"><div><span className="eyebrow">PAYMENT PROOF</span><b>Bukti transfer buyer tersedia.</b><small>Dibaca langsung dari Form Response. File asli tidak dipindahkan.</small></div><button type="button" className="button outline" onClick={() => setProofOpen(true)}><Icon name="external"/>Cek bukti TF</button></div>}<div className="form-grid"><Field label="Nama"><input required value={draft.name} onChange={(e) => field("name", e.target.value)}/></Field><Field label="Email"><input type="email" value={draft.email} onChange={(e) => field("email", e.target.value)}/></Field><Field label="WhatsApp"><input value={draft.phone || ""} onChange={(e) => field("phone", e.target.value)}/></Field><Field label="Negara"><input value={draft.country} onChange={(e) => field("country", e.target.value)}/></Field><Field label="Alamat" wide><textarea value={draft.address || ""} onChange={(e) => field("address", e.target.value)}/></Field></div><div className="item-editor"><div className="section-title-row"><div><span className="eyebrow">ARTIKEL BUYER</span><h3>{draft.items.length} baris item</h3></div><button type="button" className="button outline small" onClick={() => setDraft({ ...draft, items: [...draft.items, { article: products[0]?.article || "", size: products[0]?.sizes[0] || "M", qty: 1 }] })}><Icon name="plus"/>Tambah artikel</button></div>{draft.items.map((item, index) => <div className="manual-item-row" key={index}><span>{String(index + 1).padStart(2,"0")}</span><Field label="Artikel"><select required value={item.article} onChange={(e) => updateItem(index, "article", e.target.value)}><option value="">Pilih artikel</option>{!products.some((product) => product.article === item.article) && item.article && <option value={item.article}>{item.article}</option>}{products.map((product) => <option key={product.id} value={product.article}>{product.article}</option>)}</select></Field><Field label="Size"><select value={item.size} onChange={(e) => updateItem(index, "size", e.target.value)}>{!sizesFor(item.article).includes(item.size) && item.size && <option>{item.size}</option>}{sizesFor(item.article).map((size) => <option key={size}>{size}</option>)}</select></Field><Field label="Qty"><input type="number" min="1" max="99" value={item.qty} onChange={(e) => updateItem(index, "qty", Number(e.target.value))}/></Field><button type="button" className="icon-button danger" disabled={draft.items.length === 1} onClick={() => setDraft({ ...draft, items: draft.items.filter((_, i) => i !== index) })}><Icon name="close"/></button></div>)}</div><div className="form-grid">{order.source === "FORM" ? <Field label="Catatan dari Form" wide hint="Dibaca otomatis. Tidak diubah oleh Note Shipment."><textarea value={draft.note || ""} readOnly/></Field> : <Field label="Catatan order" wide><textarea value={draft.note || ""} onChange={(e) => field("note", e.target.value)}/></Field>}<Field label="Note Shipment (manual)" wide hint="Untuk size pengganti, gabung paket, packing, atau instruksi kirim."><textarea value={draft.shipmentNote || ""} onChange={(e) => field("shipmentNote", e.target.value)} placeholder="Contoh: Ganti XXL / gabung paket / cek alamat"/></Field></div><div className="drawer-actions"><button type="button" className="button ghost" onClick={onClose}>Batal</button><button className="button primary" disabled={busy}>{busy ? "Menyimpan…" : order.legacyLocked ? "Simpan koreksi" : "Simpan ke Master"}</button></div></form></div>{proofOpen && <FilePreviewModal order={order} kind="proof" onClose={() => setProofOpen(false)}/>}</>;
 }
 
 function Finance({ data, setData, flash }: { data: Snapshot; setData: (data: Snapshot) => void; flash: (message: string) => void }) {
   const [selected, setSelected] = useState<FinanceTransaction | null>(null);
   const [importing, setImporting] = useState(false);
+  const [filePreview, setFilePreview] = useState<Order | null>(null);
   const [filter, setFilter] = useState("ALL");
   const [rateDraft, setRateDraft] = useState(String(data.financeSettings?.usdIdrRate || 17000));
   const [rateBusy, setRateBusy] = useState(false);
+  const [rateOpen, setRateOpen] = useState(false);
   const allTransactions = data.financeAll?.transactions || data.finance.transactions;
   const visibleTransactions = filter === "ALL" ? allTransactions : allTransactions.filter((item) => Number(item.batch) === Number(filter));
   const summary = summarizeFinance(visibleTransactions, filter);
   const rate = Number(data.financeSettings?.usdIdrRate || 17000);
   const report = buildFinanceReport(visibleTransactions, rate);
   const filterLabel = filter === "ALL" ? "SEMUA" : filter === "0" ? "HISTORIS 1–3" : `BATCH ${filter}`;
-  const proofByOrderId = new Map(data.orders.filter((order) => order.proofUrl).map((order) => [order.id, order.proofUrl as string]));
+  const proofByOrderId = new Map(data.orders.filter((order) => order.proofUrl).map((order) => [order.id, order]));
   const ordersWithProof = data.orders.filter((order) => order.proofUrl && order.name.trim().length >= 4);
 
   function proofForTransaction(item: FinanceTransaction) {
     const direct = proofByOrderId.get(String(item.orderId || ""));
     if (direct) return direct;
     const reference = `${item.label} ${item.note || ""}`.trim().toLowerCase().replace(/\s+/g, " ");
-    return ordersWithProof.find((order) => reference.includes(order.name.trim().toLowerCase().replace(/\s+/g, " ")))?.proofUrl;
+    return ordersWithProof.find((order) => reference.includes(order.name.trim().toLowerCase().replace(/\s+/g, " ")));
   }
 
   useEffect(() => setRateDraft(String(data.financeSettings?.usdIdrRate || 17000)), [data.financeSettings?.usdIdrRate]);
@@ -377,6 +499,7 @@ function Finance({ data, setData, flash }: { data: Snapshot; setData: (data: Sna
       const result = await cms("saveFinanceSettings", { usdIdrRate });
       if (data.mode === "live") await reload();
       else setData({ ...data, financeSettings: { usdIdrRate } });
+      setRateOpen(false);
       flash(result.message || "Kurs tersimpan.");
     } catch (error) { flash(error instanceof Error ? error.message : "Kurs gagal disimpan."); }
     finally { setRateBusy(false); }
@@ -409,7 +532,7 @@ function Finance({ data, setData, flash }: { data: Snapshot; setData: (data: Sna
 
       <article className="panel finance-report-card paypal-card">
         <div className="panel-head"><div><span className="eyebrow">PAYPAL</span><h2>Saldo dan status dana</h2></div></div>
-        <form className="rate-editor" onSubmit={saveRate}><label><span>Kurs USD → IDR</span><input type="number" min="1000" step="1" value={rateDraft} onChange={(event) => setRateDraft(event.target.value)}/></label><button className="button outline small" disabled={rateBusy}>{rateBusy ? "Menyimpan…" : "Simpan kurs"}</button></form>
+        <div className="rate-editor"><div><span>Kurs USD → IDR</span><b>{idr.format(rate)}</b></div><button type="button" className="button outline small" onClick={() => setRateOpen(true)}>Ubah kurs</button></div>
         <div className="report-rows">
           <ReportRow label="Pendapatan bruto USD" value={usd.format(summary.usdGross)}/>
           <ReportRow label="Fee PayPal tercatat" value={usd.format(summary.paypalFee)}/>
@@ -427,9 +550,11 @@ function Finance({ data, setData, flash }: { data: Snapshot; setData: (data: Sna
 
     <details className="panel paypal-audit-panel" open={report.paypalAuditCount > 0}><summary><div><span className="eyebrow">PAYPAL AUDIT</span><h2>{report.paypalAuditCount ? `${report.paypalAuditCount} transaksi perlu dicek` : "Semua transaksi PayPal terbaca"}</h2></div><span>{report.paypalRows.length} baris PayPal</span></summary><div className="table-scroll"><table><thead><tr><th>Tanggal</th><th>Transaksi</th><th>Bruto</th><th>Fee</th><th>Neto</th><th>USD Keluar</th><th>Status</th><th>Audit</th></tr></thead><tbody>{report.paypalRows.map((item) => <tr key={`audit-${item.id}`}><td>{item.date}</td><td><b>{item.label}</b><span>{item.note || item.paymentMethod}</span></td><td>{item.usdGross ? usd.format(item.usdGross) : "—"}</td><td>{item.fee ? usd.format(item.fee) : usd.format(0)}</td><td>{item.usdGross ? usd.format(item.usdGross - item.fee) : "—"}</td><td>{item.usdOut ? usd.format(item.usdOut) : "—"}</td><td>{item.status}</td><td><span className={`audit-pill ${item.needsAttention ? "warning" : "ok"}`}>{item.audit}</span></td></tr>)}</tbody></table></div>{report.paypalRows.length === 0 && <div className="empty-state">Belum ada transaksi PayPal pada filter ini.</div>}</details>
 
-    <section className="panel table-panel"><div className="panel-head padded"><div><span className="eyebrow">TRANSACTION LEDGER</span><h2>{visibleTransactions.length} transaksi</h2></div><span className="status-pill active">{filterLabel}</span></div><div className="table-scroll"><table><thead><tr><th>Tanggal</th><th>Batch</th><th>Transaksi</th><th>Kategori</th><th>Mata uang</th><th>IDR Masuk</th><th>IDR Keluar</th><th>USD Bruto</th><th>Fee</th><th>USD Keluar</th><th>Status</th><th></th></tr></thead><tbody>{visibleTransactions.map((item) => { const proofUrl = proofForTransaction(item); return <tr key={item.id}><td>{item.date}</td><td><span className="source-pill auto">{Number(item.batch) === 0 ? "1–3" : item.batch}</span></td><td><b>{item.label}</b><span>{item.paymentMethod || "Manual"}{item.note ? ` · ${item.note}` : ""}</span>{proofUrl && <a className="inline-proof-link" href={proofUrl} target="_blank" rel="noreferrer">Lihat bukti TF ↗</a>}</td><td>{item.type}</td><td><b>{item.currency}</b></td><td>{item.idrIn ? idr.format(item.idrIn) : "—"}</td><td>{item.idrOut ? idr.format(item.idrOut) : "—"}</td><td>{item.usdGross ? usd.format(item.usdGross) : "—"}</td><td>{item.fee ? usd.format(item.fee) : "—"}</td><td>{item.usdOut ? usd.format(item.usdOut) : "—"}</td><td><span className={`source-pill ${item.status === "DITAHAN" ? "manual" : "auto"}`}>{item.status}</span></td><td><button className="icon-button" onClick={() => setSelected(item)} aria-label={`Edit ${item.label}`}><Icon name="edit"/></button></td></tr>; })}</tbody></table></div>{visibleTransactions.length === 0 && <div className="empty-state">Belum ada transaksi pada kelompok ini.</div>}</section>
+    <section className="panel table-panel"><div className="panel-head padded"><div><span className="eyebrow">TRANSACTION LEDGER</span><h2>{visibleTransactions.length} transaksi</h2></div><span className="status-pill active">{filterLabel}</span></div><div className="table-scroll"><table><thead><tr><th>Tanggal</th><th>Batch</th><th>Transaksi</th><th>Kategori</th><th>Mata uang</th><th>IDR Masuk</th><th>IDR Keluar</th><th>USD Bruto</th><th>Fee</th><th>USD Keluar</th><th>Status</th><th></th></tr></thead><tbody>{visibleTransactions.map((item) => { const proofOrder = proofForTransaction(item); return <tr key={item.id}><td>{item.date}</td><td><span className="source-pill auto">{Number(item.batch) === 0 ? "1–3" : item.batch}</span></td><td><b>{item.label}</b><span>{item.paymentMethod || "Manual"}{item.note ? ` · ${item.note}` : ""}</span>{proofOrder && <button className="inline-proof-link button-link" onClick={() => setFilePreview(proofOrder)}>Cek bukti TF ↗</button>}</td><td>{item.type}</td><td><b>{item.currency}</b></td><td>{item.idrIn ? idr.format(item.idrIn) : "—"}</td><td>{item.idrOut ? idr.format(item.idrOut) : "—"}</td><td>{item.usdGross ? usd.format(item.usdGross) : "—"}</td><td>{item.fee ? usd.format(item.fee) : "—"}</td><td>{item.usdOut ? usd.format(item.usdOut) : "—"}</td><td><span className={`source-pill ${item.status === "DITAHAN" ? "manual" : "auto"}`}>{item.status}</span></td><td><button className="icon-button" onClick={() => setSelected(item)} aria-label={`Edit ${item.label}`}><Icon name="edit"/></button></td></tr>; })}</tbody></table></div>{visibleTransactions.length === 0 && <div className="empty-state">Belum ada transaksi pada kelompok ini.</div>}</section>
     {selected && <TransactionEditor transaction={selected} batches={data.batches} orders={data.orders} onClose={() => setSelected(null)} onSave={save}/>} 
     {importing && <FinanceImporter onClose={() => setImporting(false)} onImported={async (message) => { await reload(); setImporting(false); flash(message); }} flash={flash}/>} 
+    {filePreview && <FilePreviewModal order={filePreview} kind="proof" onClose={() => setFilePreview(null)}/>} 
+    {rateOpen && <div className="modal-backdrop" onMouseDown={() => setRateOpen(false)}><form className="drawer compact-drawer" onSubmit={saveRate} onMouseDown={(event) => event.stopPropagation()}><div className="drawer-head"><div><span className="kicker">FINANCE SETTING</span><h2>Ubah kurs USD → IDR</h2></div><button type="button" className="icon-button" onClick={() => setRateOpen(false)}><Icon name="close"/></button></div><div className="form-grid"><Field label="Kurs untuk 1 USD" wide><input type="number" min="1000" step="1" value={rateDraft} onChange={(event) => setRateDraft(event.target.value)}/></Field></div><div className="drawer-actions"><button type="button" className="button ghost" onClick={() => setRateOpen(false)}>Batal</button><button className="button primary" disabled={rateBusy}>{rateBusy ? "Menyimpan…" : "Simpan kurs"}</button></div></form></div>}
   </>;
 }
 

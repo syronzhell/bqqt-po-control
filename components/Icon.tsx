@@ -1,4 +1,4 @@
-type IconName = "grid" | "layers" | "orders" | "money" | "plus" | "settings" | "sync" | "search" | "external" | "edit" | "close" | "check" | "logout" | "menu" | "form" | "sheet" | "box";
+type IconName = "grid" | "layers" | "orders" | "money" | "plus" | "settings" | "sync" | "search" | "external" | "edit" | "close" | "check" | "logout" | "menu" | "form" | "sheet" | "box" | "download" | "bell";
 
 const paths: Record<IconName, React.ReactNode> = {
   grid: <><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></>,
@@ -18,6 +18,8 @@ const paths: Record<IconName, React.ReactNode> = {
   form: <><path d="M6 3h12v18H6z"/><path d="M9 8h6M9 12h6M9 16h4"/></>,
   sheet: <><path d="M5 3h14v18H5z"/><path d="M5 9h14M10 9v12M14 9v12"/></>,
   box: <><path d="m4 7 8-4 8 4-8 4-8-4Z"/><path d="m4 7v10l8 4 8-4V7M12 11v10"/></>,
+  download: <><path d="M12 3v12M7 10l5 5 5-5"/><path d="M5 21h14"/></>,
+  bell: <><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9Z"/><path d="M10 21h4"/></>,
 };
 
 export function Icon({ name, size = 18 }: { name: IconName; size?: number }) {

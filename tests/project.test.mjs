@@ -87,8 +87,52 @@ test("buyer payment proof is read from Form Response without changing it", () =>
   assert.match(code, /function attachMasterProofLinks_/);
   assert.match(code, /function firstUrl_/);
   assert.match(types, /proofUrl\?: string/);
-  assert.match(page, /Lihat bukti TF/);
+  assert.match(page, /Cek bukti TF/);
   assert.match(page, /BUKTI TRANSFER BUYER/);
+});
+
+test("proof and shipping labels use authenticated popup downloads", () => {
+  const page = read("app/page.tsx");
+  const route = read("app/api/order-files/route.ts");
+  const code = read("google-apps-script/Code.gs");
+  assert.match(page, /function FilePreviewModal/);
+  assert.match(page, /Download terpilih/);
+  assert.match(page, /Download semua/);
+  assert.match(page, /\/api\/order-files/);
+  assert.match(route, /PDFDocument/);
+  assert.match(route, /mergeLabels/);
+  assert.match(route, /isAuthenticated/);
+  assert.match(code, /case "orderFiles"/);
+  assert.match(code, /function orderFiles_/);
+  assert.match(code, /DriveApp\.getFileById/);
+});
+
+test("operational input flows render in dashboard popups", () => {
+  const page = read("app/page.tsx");
+  for (const marker of ["OrderEditor", "TransactionEditor", "FinanceImporter", "rateOpen", "generateOpen", "settings-modal"]) {
+    assert.match(page, new RegExp(marker));
+  }
+  assert.match(page, /modal-backdrop/);
+});
+
+test("PWA opens standalone and supports iPhone order push notifications", () => {
+  const manifest = read("app/manifest.ts");
+  const worker = read("public/sw.js");
+  const page = read("app/page.tsx");
+  const code = read("google-apps-script/Code.gs");
+  const appscriptManifest = read("google-apps-script/appsscript.json");
+  assert.match(manifest, /display: "standalone"/);
+  assert.match(manifest, /icon-192\.png/);
+  assert.match(worker, /addEventListener\("push"/);
+  assert.match(worker, /showNotification/);
+  assert.match(worker, /notificationclick/);
+  assert.match(page, /function NotificationButton/);
+  assert.match(page, /Add to Home Screen/);
+  assert.match(code, /CMS_PUSH_SUBSCRIPTIONS/);
+  assert.match(code, /function onOrderFormSubmit_/);
+  assert.match(code, /function setupNotificationTriggers_/);
+  assert.match(code, /function notifyNewOrder_/);
+  assert.match(appscriptManifest, /script\.scriptapp/);
 });
 
 test("public Form links are rejected with a clear editor-link instruction", () => {

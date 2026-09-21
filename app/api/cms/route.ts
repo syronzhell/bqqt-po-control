@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { isAuthenticated } from "@/lib/auth";
 import { demoSnapshot } from "@/lib/demo-data";
+import { callAppsScript } from "@/lib/apps-script";
 
 export async function POST(request: Request) {
   if (!(await isAuthenticated())) {
@@ -25,15 +26,7 @@ export async function POST(request: Request) {
   }
 
   try {
-    const response = await fetch(endpoint, {
-      method: "POST",
-      headers: { "Content-Type": "text/plain;charset=utf-8" },
-      body: JSON.stringify({ action, payload: body.payload || {}, secret: sharedSecret }),
-      redirect: "follow",
-      cache: "no-store",
-    });
-    const text = await response.text();
-    const data = JSON.parse(text);
+    const data = await callAppsScript(action, body.payload || {});
     return NextResponse.json(data, {
       status: data.ok === false ? 400 : 200,
       headers: { "Cache-Control": "no-store" },

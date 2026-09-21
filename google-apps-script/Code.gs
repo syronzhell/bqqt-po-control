@@ -1,5 +1,5 @@
 /**
- * BQQT PO CONTROL v2.5 — safe hybrid bridge for Vercel CMS.
+ * BQQT PO CONTROL v2.7 — safe hybrid bridge for Vercel CMS.
  *
  * SAFETY CONTRACT
  * - V1 and Batch 4 are READ ONLY.
@@ -15,7 +15,8 @@ var CFG = {
   B4_FORM_ID: "LEGACY_BATCH4_FORM_ID",
   B4_SHEET_ID: "LEGACY_BATCH4_SHEET_ID",
   CUTOVER_AT: "CMS_CUTOVER_AT",
-  SECRET: "CMS_SHARED_SECRET"
+  SECRET: "CMS_SHARED_SECRET",
+  PUSH_WEBHOOK: "CMS_PUSH_WEBHOOK_URL"
 };
 
 var TABLES = {
@@ -26,11 +27,12 @@ var TABLES = {
   OVERRIDES: { name: "CMS_ORDER_OVERRIDES", headers: ["Legacy Order ID", "Batch No", "Name", "Email", "Phone", "Country", "Address", "Note", "Shipping Status", "Items JSON", "Updated At", "Shipment Note"] },
   FINANCE: { name: "CMS_FINANCE", headers: ["Transaction ID", "Date", "Batch No", "Label", "Category", "Currency", "IDR In", "IDR Out", "USD Gross", "PayPal Fee", "USD Out", "USD Net", "PayPal Status", "Payment Method", "Order ID", "Note", "Created At"] },
   SETTINGS: { name: "CMS_SETTINGS", headers: ["Key", "Value", "Updated At"] },
-  SOURCES: { name: "CMS_SOURCES", headers: ["Source", "File URL", "Access", "Purpose", "Registered At"] }
+  SOURCES: { name: "CMS_SOURCES", headers: ["Source", "File URL", "Access", "Purpose", "Registered At"] },
+  PUSH: { name: "CMS_PUSH_SUBSCRIPTIONS", headers: ["Subscription ID", "Endpoint", "Keys JSON", "User Agent", "Active", "Created At", "Updated At"] }
 };
 
 function doGet() {
-  return json_({ ok: true, service: "BQQT PO CONTROL v2.5", status: "ready", safety: "legacy-read-only" });
+  return json_({ ok: true, service: "BQQT PO CONTROL v2.7", status: "ready", safety: "legacy-read-only" });
 }
 
 function doPost(e) {
@@ -49,6 +51,13 @@ function doPost(e) {
       case "saveFinanceSettings": result = saveFinanceSettings_(payload); break;
       case "previewFinanceImport": result = previewFinanceImport_(payload); break;
       case "importLegacyFinance": result = importLegacyFinance_(payload); break;
+      case "orderFiles": result = orderFiles_(payload); break;
+      case "getPushConfig": result = getPushConfig_(); break;
+      case "savePushConfig": result = savePushConfig_(payload); break;
+      case "savePushSubscription": result = savePushSubscription_(payload); break;
+      case "pushDeliveryState": result = pushDeliveryState_(); break;
+      case "disablePushSubscriptions": result = disablePushSubscriptions_(payload); break;
+      case "testPush": result = testPush_(); break;
       case "setBatchStatus": result = setBatchStatus_(payload); break;
       default: throw new Error("Action tidak dikenal: " + input.action);
     }
@@ -201,6 +210,7 @@ function saveManualOrder_(order) {
   if (order.legacyLocked || String(order.id || "").indexOf("LEGACY-") === 0) throw new Error("Order lama dikunci. Edit langsung di file lama kalau memang perlu.");
 
   var master = ensureMaster_();
+  var isNewOrder = !String(order.id || "") || String(order.id || "").indexOf("NEW-") === 0;
   var orderId = String(order.id || "");
   if (!orderId || orderId.indexOf("NEW-") === 0) orderId = "ORD-" + batchNo + "-" + Utilities.getUuid();
   var source = String(order.source || "MANUAL");
@@ -209,6 +219,7 @@ function saveManualOrder_(order) {
   var row = [orderId, batchNo, source, String(order.sourceKey || ("CMS:" + orderId)), createdAt, String(order.name || ""), String(order.email || ""), String(order.phone || ""), String(order.country || ""), String(order.address || ""), String(order.note || ""), String(order.shipping || "pending"), String(order.shipmentNote || "")];
   upsertRowById_(master.getSheetByName(TABLES.ORDERS.name), orderId, row);
   replaceItems_(master, orderId, batchNo, items);
+  if (isNewOrder && source === "MANUAL") notifyNewOrder_(batchNo, orderId, "MANUAL");
   return { ok: true, message: "Order manual tersimpan di BQQT PO Master.", orderId: orderId };
 }
 
@@ -258,6 +269,47 @@ function applyOrderOverrides_(master, orders) {
   return orders;
 }
 
+function orderFiles_(payload) {
+  var kind = String(payload.kind || "label").toLowerCase();
+  if (["label", "proof"].indexOf(kind) < 0) throw new Error("Jenis file tidak valid.");
+  var requested = payload.orderIds instanceof Array ? payload.orderIds : [payload.orderId];
+  var ids = {};
+  for (var i = 0; i < requested.length && i < 60; i++) if (requested[i]) ids[String(requested[i])] = true;
+  if (!Object.keys(ids).length) throw new Error("Pilih minimal satu order.");
+
+  var batchNo = Number(payload.batch || 4);
+  var props = PropertiesService.getScriptProperties();
+  var master = ensureMaster_();
+  var orders = readMasterOrders_(master, batchNo);
+  if (batchNo === 4) orders = applyOrderOverrides_(master, readLegacyOrders_(props.getProperty(CFG.B4_SHEET_ID), 4)).concat(orders);
+
+  var files = [];
+  for (var o = 0; o < orders.length; o++) {
+    if (!ids[String(orders[o].id)]) continue;
+    var url = kind === "label" ? orders[o].labelUrl : orders[o].proofUrl;
+    if (!url) continue;
+    var fileId = driveFileId_(url);
+    if (!fileId) continue;
+    var file = DriveApp.getFileById(fileId);
+    var blob = file.getBlob();
+    files.push({
+      orderId: orders[o].id,
+      buyer: orders[o].name,
+      name: file.getName(),
+      mimeType: blob.getContentType() || file.getMimeType() || "application/octet-stream",
+      base64: Utilities.base64Encode(blob.getBytes())
+    });
+  }
+  if (!files.length) throw new Error(kind === "label" ? "Label belum tersedia untuk order yang dipilih." : "Bukti transfer belum tersedia.");
+  return { ok: true, kind: kind, files: files };
+}
+
+function driveFileId_(url) {
+  var value = String(url || "");
+  var match = value.match(/\/d\/([a-zA-Z0-9_-]{20,})/) || value.match(/[?&]id=([a-zA-Z0-9_-]{20,})/);
+  return match ? match[1] : "";
+}
+
 function saveFinance_(transaction) {
   var master = ensureMaster_();
   var batchNo = String(transaction.batch) === "0" ? 0 : Number(transaction.batch || 4);
@@ -305,6 +357,157 @@ function readFinanceSettings_(master) {
   }
   if (!found) upsertRowById_(sheet, "USD_IDR_RATE", ["USD_IDR_RATE", rate, new Date()]);
   return { usdIdrRate: rate };
+}
+
+function getPushConfig_() {
+  var master = ensureMaster_();
+  var publicKey = settingValue_(master, "PUSH_PUBLIC_KEY");
+  var subscriptions = activePushSubscriptions_(master);
+  return {
+    ok: true,
+    configured: Boolean(publicKey && settingValue_(master, "PUSH_PRIVATE_KEY")),
+    publicKey: publicKey,
+    subscriptionCount: subscriptions.length,
+    triggerConfigured: hasNotificationTrigger_()
+  };
+}
+
+function savePushConfig_(payload) {
+  var publicKey = String(payload.publicKey || "").trim();
+  var privateKey = String(payload.privateKey || "").trim();
+  var webhookUrl = String(payload.webhookUrl || "").trim();
+  if (!/^[A-Za-z0-9_-]{80,100}$/.test(publicKey)) throw new Error("Public key notifikasi tidak valid.");
+  if (!/^[A-Za-z0-9_-]{40,50}$/.test(privateKey)) throw new Error("Private key notifikasi tidak valid.");
+  if (!/^https:\/\//i.test(webhookUrl)) throw new Error("Webhook notifikasi wajib HTTPS.");
+  var master = ensureMaster_();
+  saveSettingValue_(master, "PUSH_PUBLIC_KEY", publicKey);
+  saveSettingValue_(master, "PUSH_PRIVATE_KEY", privateKey);
+  PropertiesService.getScriptProperties().setProperty(CFG.PUSH_WEBHOOK, webhookUrl);
+  setupNotificationTriggers_();
+  return { ok: true, configured: true, publicKey: publicKey, triggerConfigured: true, message: "Notifikasi order siap dipakai." };
+}
+
+function savePushSubscription_(payload) {
+  var subscription = payload.subscription || {};
+  var endpoint = String(subscription.endpoint || "");
+  var keys = subscription.keys || {};
+  if (!/^https:\/\//i.test(endpoint) || !keys.p256dh || !keys.auth) throw new Error("Subscription perangkat tidak valid.");
+  var id = "PUSH-" + digestId_(endpoint);
+  var now = new Date();
+  var row = [id, endpoint, JSON.stringify({ p256dh: String(keys.p256dh), auth: String(keys.auth) }), String(payload.userAgent || "").slice(0, 400), true, now, now];
+  upsertRowById_(ensureMaster_().getSheetByName(TABLES.PUSH.name), id, row);
+  return { ok: true, subscriptionId: id, message: "Notifikasi aktif di perangkat ini." };
+}
+
+function pushDeliveryState_() {
+  var master = ensureMaster_();
+  return {
+    ok: true,
+    publicKey: settingValue_(master, "PUSH_PUBLIC_KEY"),
+    privateKey: settingValue_(master, "PUSH_PRIVATE_KEY"),
+    subscriptions: activePushSubscriptions_(master)
+  };
+}
+
+function activePushSubscriptions_(master) {
+  var values = master.getSheetByName(TABLES.PUSH.name).getDataRange().getDisplayValues();
+  var out = [];
+  for (var r = 1; r < values.length; r++) {
+    if (!values[r][0] || String(values[r][4]).toUpperCase() === "FALSE") continue;
+    try { out.push({ id: values[r][0], subscription: { endpoint: values[r][1], keys: JSON.parse(values[r][2] || "{}") } }); } catch (ignore) {}
+  }
+  return out;
+}
+
+function disablePushSubscriptions_(payload) {
+  var ids = {};
+  var requested = payload.ids instanceof Array ? payload.ids : [];
+  for (var i = 0; i < requested.length; i++) ids[String(requested[i])] = true;
+  var sheet = ensureMaster_().getSheetByName(TABLES.PUSH.name);
+  var values = sheet.getDataRange().getValues();
+  var changed = 0;
+  for (var r = 1; r < values.length; r++) {
+    if (!ids[String(values[r][0])]) continue;
+    sheet.getRange(r + 1, 5).setValue(false);
+    sheet.getRange(r + 1, 7).setValue(new Date());
+    changed++;
+  }
+  return { ok: true, disabled: changed };
+}
+
+function settingValue_(master, key) {
+  var values = master.getSheetByName(TABLES.SETTINGS.name).getDataRange().getDisplayValues();
+  for (var r = 1; r < values.length; r++) if (String(values[r][0]) === String(key)) return String(values[r][1] || "");
+  return "";
+}
+
+function saveSettingValue_(master, key, value) {
+  upsertRowById_(master.getSheetByName(TABLES.SETTINGS.name), key, [key, value, new Date()]);
+}
+
+function setupNotificationTriggers_() {
+  var triggers = ScriptApp.getProjectTriggers();
+  for (var i = 0; i < triggers.length; i++) if (triggers[i].getHandlerFunction() === "onOrderFormSubmit_") ScriptApp.deleteTrigger(triggers[i]);
+  var props = PropertiesService.getScriptProperties();
+  var ids = [props.getProperty(CFG.B4_SHEET_ID), props.getProperty(CFG.MASTER_ID)];
+  var created = {};
+  for (var j = 0; j < ids.length; j++) {
+    var id = String(ids[j] || "");
+    if (!id || created[id]) continue;
+    ScriptApp.newTrigger("onOrderFormSubmit_").forSpreadsheet(id).onFormSubmit().create();
+    created[id] = true;
+  }
+}
+
+function hasNotificationTrigger_() {
+  var triggers = ScriptApp.getProjectTriggers();
+  for (var i = 0; i < triggers.length; i++) if (triggers[i].getHandlerFunction() === "onOrderFormSubmit_") return true;
+  return false;
+}
+
+function onOrderFormSubmit_(event) {
+  try {
+    var sheet = event && event.range ? event.range.getSheet() : null;
+    var name = sheet ? sheet.getName() : "";
+    var match = name.match(/FORM_B(\d+)/i);
+    var batchNo = match ? Number(match[1]) : 4;
+    var rowNo = event && event.range ? event.range.getRow() : new Date().getTime();
+    notifyNewOrder_(batchNo, "FORM-" + batchNo + "-" + rowNo, "FORM");
+  } catch (error) { console.error("Push trigger gagal: " + error.message); }
+}
+
+function notifyNewOrder_(batchNo, orderId, source) {
+  var props = PropertiesService.getScriptProperties();
+  var webhook = props.getProperty(CFG.PUSH_WEBHOOK);
+  var secret = props.getProperty(CFG.SECRET);
+  if (!webhook || !secret) return;
+  try {
+    UrlFetchApp.fetch(webhook, {
+      method: "post",
+      contentType: "application/json",
+      payload: JSON.stringify({ secret: secret, event: { batch: Number(batchNo || 4), orderId: String(orderId || ""), source: String(source || "FORM") } }),
+      muteHttpExceptions: true
+    });
+  } catch (error) { console.warn("Notifikasi order gagal dikirim: " + error.message); }
+}
+
+function testPush_() {
+  var props = PropertiesService.getScriptProperties();
+  var webhook = props.getProperty(CFG.PUSH_WEBHOOK);
+  var secret = props.getProperty(CFG.SECRET);
+  if (!webhook || !secret) throw new Error("Notifikasi belum dikonfigurasi.");
+  UrlFetchApp.fetch(webhook, {
+    method: "post", contentType: "application/json", muteHttpExceptions: true,
+    payload: JSON.stringify({ secret: secret, event: { type: "TEST", batch: 4, orderId: "TEST-" + new Date().getTime(), source: "CMS" } })
+  });
+  return { ok: true, message: "Tes notifikasi dikirim." };
+}
+
+function digestId_(value) {
+  var bytes = Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, String(value || ""), Utilities.Charset.UTF_8);
+  var out = "";
+  for (var i = 0; i < bytes.length; i++) out += ("0" + ((bytes[i] + 256) % 256).toString(16)).slice(-2);
+  return out.slice(0, 24);
 }
 
 function previewFinanceImport_(payload) {

@@ -1,4 +1,4 @@
-# BQQT PO Control v2.5
+# BQQT PO Control v2.7
 
 CMS pribadi untuk mengelola preorder kaos per batch di Vercel.
 
@@ -33,6 +33,12 @@ CMS pribadi untuk mengelola preorder kaos per batch di Vercel.
 - Bukti transfer tampil di Order & Shipment serta transaksi keuangan yang tertaut/cocok dengan buyer.
 - `Catatan Form` dan `Note Shipment` dipisahkan. Note Shipment dapat diisi manual untuk order Form maupun order manual.
 - Note Shipment lama dibaca dari kolom `NOTE` pada tab `Shipment`, sedangkan koreksi baru disimpan aman di Master.
+- Input order, transaksi, import, kurs, dan generate batch memakai popup agar halaman dashboard tetap rapi.
+- Bukti transfer dan label pengiriman dibuka lewat popup internal dengan tombol download.
+- Label dapat dipilih per order lalu digabung menjadi satu PDF, atau seluruh label batch diunduh sekaligus.
+- Bisa dipasang ke Home Screen iPhone sebagai PWA fullscreen dengan ikon dan splash screen.
+- Web Push memberi notifikasi order Form maupun input manual saat dashboard sedang tertutup.
+- Badge ikon dan tap notifikasi langsung membuka Order & Shipment tanpa membocorkan data buyer di Lock Screen.
 - Report saldo IDR dan USD tetap dipisah.
 - Login admin server-side untuk deployment Vercel.
 
