@@ -109,10 +109,26 @@ test("proof and shipping labels use authenticated popup downloads", () => {
 
 test("operational input flows render in dashboard popups", () => {
   const page = read("app/page.tsx");
+  const styles = read("app/globals.css");
   for (const marker of ["OrderEditor", "TransactionEditor", "FinanceImporter", "rateOpen", "generateOpen", "settings-modal"]) {
     assert.match(page, new RegExp(marker));
   }
   assert.match(page, /modal-backdrop/);
+  assert.match(styles, /\.modal-backdrop[^}]*align-items:\s*center[^}]*justify-content:\s*center/);
+  assert.match(styles, /\.drawer[^}]*max-height:\s*calc\(100dvh - 48px\)[^}]*border-radius:\s*20px/);
+  assert.match(styles, /\.file-modal[^}]*border-radius:\s*20px/);
+});
+
+test("clean dashboard includes persistent system activity log", () => {
+  const page = read("app/page.tsx");
+  const code = read("google-apps-script/Code.gs");
+  const types = read("lib/types.ts");
+  assert.match(page, /function ActivityLog/);
+  assert.match(page, />Aktivitas</);
+  assert.match(code, /CMS_ACTIVITY_LOG/);
+  assert.match(code, /function logActivity_/);
+  assert.match(code, /function readActivity_/);
+  assert.match(types, /ActivityItem/);
 });
 
 test("PWA opens standalone and supports iPhone order push notifications", () => {

@@ -1,4 +1,15 @@
-export type View = "overview" | "batches" | "orders" | "finance" | "generate" | "settings";
+export type View = "overview" | "batches" | "orders" | "finance" | "activity" | "generate" | "settings";
+
+export type ActivityItem = {
+  id: string;
+  timestamp: string;
+  type: "ORDER" | "FINANCE" | "BATCH" | "IMPORT" | "SYSTEM";
+  title: string;
+  detail: string;
+  batch?: number | string;
+  referenceId?: string;
+  source?: string;
+};
 
 export type Batch = {
   id: string;
@@ -118,6 +129,7 @@ export type Snapshot = {
   finance: FinanceSummary;
   financeAll: FinanceSummary;
   financeSettings: FinanceSettings;
+  activity: ActivityItem[];
   connection: {
     configured: boolean;
     masterIndexUrl: string;

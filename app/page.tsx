@@ -2,7 +2,7 @@
 
 import { FormEvent, useEffect, useMemo, useState } from "react";
 import { Icon } from "@/components/Icon";
-import type { Batch, FinanceSummary, FinanceTransaction, Order, OrderItem, Product, Snapshot, View } from "@/lib/types";
+import type { ActivityItem, Batch, FinanceSummary, FinanceTransaction, Order, OrderItem, Product, Snapshot, View } from "@/lib/types";
 
 type ProductDraft = { name: string; priceIdr: string; priceUsd: string; sizes: string };
 type FinanceImportPreview = { sourceName: string; totalRows: number; historyRows: number; batch4Rows: number; firstDate: string; lastDate: string; totals: { idrIn: number; idrOut: number; usdGross: number; fee: number; usdOut: number } };
@@ -228,6 +228,7 @@ export default function Home() {
           <span className="nav-caption">WORKSPACE</span>
           {nav.map((item) => <button key={item.id} className={view === item.id ? "active" : ""} onClick={() => { setView(item.id); setMobileNav(false); }}><Icon name={item.icon} /><span>{item.label}</span></button>)}
           <span className="nav-caption nav-gap">SYSTEM</span>
+          <button className={view === "activity" ? "active" : ""} onClick={() => { setView("activity"); setMobileNav(false); }}><Icon name="activity" /><span>Aktivitas</span></button>
           <button className={view === "settings" ? "active" : ""} onClick={() => { setView("settings"); setMobileNav(false); }}><Icon name="settings" /><span>Pengaturan</span></button>
         </nav>
         <div className="sidebar-footer">
@@ -250,6 +251,7 @@ export default function Home() {
             {view === "batches" && <Batches data={snapshot} setData={setSnapshot} flash={flash} />}
             {view === "orders" && <Orders data={snapshot} setData={setSnapshot} flash={flash} />}
             {view === "finance" && <Finance data={snapshot} setData={setSnapshot} flash={flash} />}
+            {view === "activity" && <ActivityLog data={snapshot} />}
           </>}
         </div>
         {snapshot && generateOpen && <div className="modal-backdrop file-modal-backdrop" onMouseDown={() => setGenerateOpen(false)}><section className="drawer batch-generator-modal" onMouseDown={(event) => event.stopPropagation()}><div className="drawer-head modal-only-head"><div><span className="kicker">INPUT POPUP</span><h2>Generate batch baru</h2></div><button type="button" className="icon-button" onClick={() => setGenerateOpen(false)}><Icon name="close"/></button></div><GenerateBatch data={snapshot} setData={setSnapshot} navigate={(target) => { setGenerateOpen(false); setView(target); }} flash={flash}/></section></div>}
@@ -324,11 +326,11 @@ function Login({ onSuccess }: { onSuccess: () => void }) {
     if (response.ok) onSuccess(); else setError(data.message || "Login gagal.");
     setBusy(false);
   }
-  return <main className="login-page"><section className="login-panel"><div className="login-brand"><div className="brand-mark large">B</div><div><span>PERSONAL BQQT</span><strong>PO CONTROL</strong></div></div><div className="login-copy"><p>ADMIN WORKSPACE / 0293</p><h1>Batch masuk.<br/>Data tetap rapi.</h1><span>Generate Form, periksa Shipment, dan hitung keuangan per batch dari satu dashboard.</span></div><div className="login-stripes" aria-hidden="true"><i/><i/><i/><i/></div></section><section className="login-form-wrap"><form className="login-form" onSubmit={submit}><div><span className="kicker">SECURE AREA</span><h2>Masuk dashboard</h2><p>Gunakan akun admin CMS. Login Google hanya diperlukan sekali saat memasang Apps Script.</p></div><label>Username<input name="username" autoComplete="username" defaultValue="bqqtadmin" required /></label><label>Password<input name="password" type="password" autoComplete="current-password" required /></label>{error && <div className="error-box">{error}</div>}<button className="button primary wide" disabled={busy}>{busy ? "Memeriksa…" : "Masuk"}</button><small>Default lokal: bqqtadmin / bqqt-demo. Ganti di Vercel Environment Variables.</small></form></section></main>;
+  return <main className="login-page"><section className="login-panel"><div className="login-brand"><div className="brand-mark large">B</div><div><span>PERSONAL BQQT</span><strong>PO CONTROL</strong></div></div><div className="login-copy"><p>ADMIN WORKSPACE / 0293</p><h1>Batch masuk.<br/>Data tetap rapi.</h1></div><div className="login-stripes" aria-hidden="true"><i/><i/><i/><i/></div></section><section className="login-form-wrap"><form className="login-form" onSubmit={submit}><div><span className="kicker">SECURE AREA</span><h2>Masuk dashboard</h2></div><label>Username<input name="username" autoComplete="username" defaultValue="bqqtadmin" required /></label><label>Password<input name="password" type="password" autoComplete="current-password" required /></label>{error && <div className="error-box">{error}</div>}<button className="button primary wide" disabled={busy}>{busy ? "Memeriksa…" : "Masuk"}</button></form></section></main>;
 }
 
-function PageTitle({ kicker, title, copy, actions }: { kicker: string; title: string; copy: string; actions?: React.ReactNode }) {
-  return <div className="page-title"><div><span className="kicker">{kicker}</span><h1>{title}</h1><p>{copy}</p></div>{actions && <div className="title-actions">{actions}</div>}</div>;
+function PageTitle({ kicker, title, actions }: { kicker: string; title: string; copy: string; actions?: React.ReactNode }) {
+  return <div className="page-title"><div><span className="kicker">{kicker}</span><h1>{title}</h1></div>{actions && <div className="title-actions">{actions}</div>}</div>;
 }
 
 function Metric({ label, value, note, tone = "dark" }: { label: string; value: string; note: string; tone?: "dark" | "acid" | "cyan" }) {
@@ -340,17 +342,13 @@ function Overview({ data, onNavigate }: { data: Snapshot; onNavigate: (view: Vie
   const max = Math.max(...data.recap.map((item) => item.total), 1);
   return <>
     <PageTitle kicker="LIVE OPERATIONS" title={`Batch ${data.activeBatch} sedang jalan.`} copy="Form lama terus terbaca. Manual order, koreksi, dan keuangan baru dikelola dari BQQT PO Master." actions={<button className="button outline" onClick={() => onNavigate("orders")}>Buka order <span>→</span></button>} />
-    {data.mode === "demo" && <div className="demo-banner"><b>PREVIEW MODE</b><span>Angka struktur berasal dari workbook yang lo kirim, tetapi identitas buyer dianonimkan. Hubungkan Apps Script untuk data live.</span><button onClick={() => onNavigate("settings")}>Hubungkan sekarang</button></div>}
     <section className="metrics-grid"><Metric label={`ORDER BATCH ${data.activeBatch}`} value={String(active?.orders || data.orders.length)} note="Form + input manual"/><Metric label="ITEM TERHITUNG" value={String(active?.items || data.recap.reduce((sum, item) => sum + item.total, 0))} note="Berdasarkan item aktual" tone="acid"/><Metric label="SALDO IDR" value={idr.format(data.finance.idrBalance)} note="Keuangan manual"/><Metric label="SALDO USD" value={usd.format(data.finance.usdBalance)} note="Keuangan manual" tone="cyan"/></section>
     <section className="dashboard-grid">
       <article className="panel recap-panel"><div className="panel-head"><div><span className="eyebrow">PRODUCTION RECAP</span><h2>Artikel per ukuran</h2></div><button className="text-button" onClick={() => onNavigate("orders")}>Lihat detail →</button></div><div className="bars">{data.recap.slice(0,6).map((item) => <div className="bar-row" key={item.article}><div><span>{item.article}</span><b>{item.total}</b></div><div className="bar-track"><i style={{ width: `${Math.max(8, item.total / max * 100)}%` }}/></div><small>M {item.M || 0} · L {item.L || 0} · XL {item.XL || 0} · XXL {item.XXL || 0} · Other {item.OTHER || 0}</small></div>)}</div></article>
-      <article className="panel active-panel"><div className="batch-number">0{data.activeBatch}</div><span className="status-pill active">ACCEPTING RESPONSES</span><h2>{active?.name || `PO Batch ${data.activeBatch}`}</h2><p>{active?.note || "Batch aktif terhubung ke Form dan Sheet."}</p><div className="resource-buttons"><a className={!active?.formUrl ? "disabled" : ""} href={active?.formUrl || "#"} target="_blank" rel="noreferrer"><Icon name="form"/>Buyer Form<Icon name="external"/></a><a className={!active?.sheetUrl ? "disabled" : ""} href={active?.sheetUrl || "#"} target="_blank" rel="noreferrer"><Icon name="sheet"/>Google Sheet<Icon name="external"/></a></div></article>
+      <article className="panel active-panel"><div className="batch-number">0{data.activeBatch}</div><span className="status-pill active">ACTIVE</span><h2>{active?.name || `PO Batch ${data.activeBatch}`}</h2><div className="resource-buttons"><a className={!active?.formUrl ? "disabled" : ""} href={active?.formUrl || "#"} target="_blank" rel="noreferrer"><Icon name="form"/>Buyer Form<Icon name="external"/></a><a className={!active?.sheetUrl ? "disabled" : ""} href={active?.sheetUrl || "#"} target="_blank" rel="noreferrer"><Icon name="sheet"/>Google Sheet<Icon name="external"/></a></div></article>
     </section>
-    <section className="panel workflow-panel"><div className="panel-head"><div><span className="eyebrow">NEXT BATCH FLOW</span><h2>Satu Form baru, tetap satu Master</h2></div><button className="button primary" onClick={() => onNavigate("generate")}><Icon name="plus"/>Generate next batch</button></div><div className="steps"><Step n="01" title="Isi batch & artikel" text="Nama, harga, size, tanggal tutup."/><Step n="02" title="Copy Form Batch 4" text="Form lama tidak disentuh."/><Step n="03" title="Sambung ke Master" text="Respons punya tab FORM_B5, B6, dan seterusnya."/><Step n="04" title="Kelola dari CMS" text="Order, item, dan finance terfilter per batch."/></div></section>
   </>;
 }
-
-function Step({ n, title, text }: { n: string; title: string; text: string }) { return <div className="step"><span>{n}</span><h3>{title}</h3><p>{text}</p></div>; }
 
 function Batches({ data, setData, flash }: { data: Snapshot; setData: (data: Snapshot) => void; flash: (message: string) => void }) {
   const [busy, setBusy] = useState<number | null>(null);
@@ -365,7 +363,30 @@ function Batches({ data, setData, flash }: { data: Snapshot; setData: (data: Sna
     } catch (error) { flash(error instanceof Error ? error.message : "Status gagal diubah."); }
     finally { setBusy(null); }
   }
-  return <><PageTitle kicker="BATCH DIRECTORY" title="Semua PO, satu pintu." copy="Batch 4 langsung bisa dipakai dalam mode hybrid. Form lama terus masuk, data baru dikelola dari Master."/><div className="batch-list">{data.batches.map((batch, index) => <article className="batch-card" key={batch.id}><div className="batch-color" style={{ background: batch.color }}/><div className="batch-main"><span className={`status-pill ${batch.status.toLowerCase()}`}>{batch.status}</span>{batch.sourceMode === "LEGACY_READ_ONLY" && <span className="read-only-pill">HYBRID AMAN</span>}<h2>{batch.name}</h2><p>{batch.note}</p></div><div className="batch-stat"><span>ORDER</span><b>{batch.orders}</b></div><div className="batch-stat"><span>ITEM</span><b>{batch.items}</b></div><div className="batch-links"><a className={!batch.formUrl ? "disabled" : ""} href={batch.formUrl || "#"} target="_blank" rel="noreferrer"><Icon name="form"/>Form</a><a className={!batch.sheetUrl ? "disabled" : ""} href={batch.sheetUrl || "#"} target="_blank" rel="noreferrer"><Icon name="sheet"/>Sheet</a>{batch.sourceMode === "MASTER" && typeof batch.number === "number" && batch.status === "DRAFT" && <button disabled={busy === batch.number} onClick={() => changeStatus(batch,"ACTIVE")}>Aktifkan</button>}{batch.sourceMode === "MASTER" && typeof batch.number === "number" && batch.status === "ACTIVE" && <button disabled={busy === batch.number} onClick={() => changeStatus(batch,"CLOSED")}>Tutup</button>}</div><span className="batch-index">{String(index + 1).padStart(2,"0")}</span></article>)}</div><div className="migration-note"><div className="note-mark">!</div><div><b>Aturan transisi Batch 4</b><p>Form dan shipment lama hanya dibaca. Manual order, koreksi, dan seluruh transaksi keuangan baru masuk ke Master.</p></div></div></>;
+  return <><PageTitle kicker="BATCH DIRECTORY" title="Semua PO." copy=""/><div className="batch-list">{data.batches.map((batch, index) => <article className="batch-card" key={batch.id}><div className="batch-color" style={{ background: batch.color }}/><div className="batch-main"><span className={`status-pill ${batch.status.toLowerCase()}`}>{batch.status}</span>{batch.sourceMode === "LEGACY_READ_ONLY" && <span className="read-only-pill">READ ONLY</span>}<h2>{batch.name}</h2></div><div className="batch-stat"><span>ORDER</span><b>{batch.orders}</b></div><div className="batch-stat"><span>ITEM</span><b>{batch.items}</b></div><div className="batch-links"><a className={!batch.formUrl ? "disabled" : ""} href={batch.formUrl || "#"} target="_blank" rel="noreferrer"><Icon name="form"/>Form</a><a className={!batch.sheetUrl ? "disabled" : ""} href={batch.sheetUrl || "#"} target="_blank" rel="noreferrer"><Icon name="sheet"/>Sheet</a>{batch.sourceMode === "MASTER" && typeof batch.number === "number" && batch.status === "DRAFT" && <button disabled={busy === batch.number} onClick={() => changeStatus(batch,"ACTIVE")}>Aktifkan</button>}{batch.sourceMode === "MASTER" && typeof batch.number === "number" && batch.status === "ACTIVE" && <button disabled={busy === batch.number} onClick={() => changeStatus(batch,"CLOSED")}>Tutup</button>}</div><span className="batch-index">{String(index + 1).padStart(2,"0")}</span></article>)}</div></>;
+}
+
+function ActivityLog({ data }: { data: Snapshot }) {
+  const [query, setQuery] = useState("");
+  const [filter, setFilter] = useState("ALL");
+  const activity = data.activity || [];
+  const filtered = activity.filter((item) => {
+    const typeMatch = filter === "ALL" || item.type === filter || (filter === "SYSTEM" && item.type === "IMPORT");
+    const text = `${item.title} ${item.detail} ${item.referenceId || ""} ${item.source || ""}`.toLowerCase();
+    return typeMatch && text.includes(query.toLowerCase());
+  });
+  function activityTime(value: string) {
+    const date = new Date(value);
+    return Number.isNaN(date.getTime()) ? value : date.toLocaleString("id-ID", { dateStyle: "medium", timeStyle: "short" });
+  }
+  return <>
+    <PageTitle kicker="SYSTEM LOG" title="Aktivitas sistem." copy=""/>
+    <section className="panel activity-panel">
+      <div className="table-toolbar"><div className="search-box"><Icon name="search"/><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Cari aktivitas…"/></div><div className="segmented activity-filter">{[["ALL","Semua"],["ORDER","Order"],["FINANCE","Keuangan"],["BATCH","Batch"],["SYSTEM","Sistem"]].map(([value,label]) => <button key={value} className={filter === value ? "active" : ""} onClick={() => setFilter(value)}>{label}</button>)}</div></div>
+      <div className="activity-list">{filtered.map((item: ActivityItem) => <article className="activity-row" key={item.id}><span className={`activity-mark ${item.type.toLowerCase()}`}><Icon name={item.type === "ORDER" ? "orders" : item.type === "FINANCE" ? "money" : item.type === "BATCH" ? "layers" : "activity"}/></span><div className="activity-copy"><b>{item.title}</b>{item.detail && <span>{item.detail}</span>}<small>{item.referenceId || item.source || "CMS"}</small></div><div className="activity-meta">{item.batch !== undefined && item.batch !== "" && <span>Batch {item.batch}</span>}<time>{activityTime(item.timestamp)}</time></div></article>)}</div>
+      {!filtered.length && <div className="empty-state">Belum ada aktivitas.</div>}
+    </section>
+  </>;
 }
 
 function Orders({ data, setData, flash }: { data: Snapshot; setData: (data: Snapshot) => void; flash: (message: string) => void }) {

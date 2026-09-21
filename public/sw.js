@@ -1,4 +1,4 @@
-const CACHE = "bqqt-po-v27";
+const CACHE = "bqqt-po-v28";
 const SHELL = ["/", "/manifest.webmanifest", "/favicon.svg", "/icon-192.png", "/icon-512.png"];
 
 self.addEventListener("install", (event) => {

@@ -1,5 +1,5 @@
 /**
- * BQQT PO CONTROL v2.7 — safe hybrid bridge for Vercel CMS.
+ * BQQT PO CONTROL v2.8 — clean UI activity bridge for Vercel CMS.
  *
  * SAFETY CONTRACT
  * - V1 and Batch 4 are READ ONLY.
@@ -28,11 +28,12 @@ var TABLES = {
   FINANCE: { name: "CMS_FINANCE", headers: ["Transaction ID", "Date", "Batch No", "Label", "Category", "Currency", "IDR In", "IDR Out", "USD Gross", "PayPal Fee", "USD Out", "USD Net", "PayPal Status", "Payment Method", "Order ID", "Note", "Created At"] },
   SETTINGS: { name: "CMS_SETTINGS", headers: ["Key", "Value", "Updated At"] },
   SOURCES: { name: "CMS_SOURCES", headers: ["Source", "File URL", "Access", "Purpose", "Registered At"] },
-  PUSH: { name: "CMS_PUSH_SUBSCRIPTIONS", headers: ["Subscription ID", "Endpoint", "Keys JSON", "User Agent", "Active", "Created At", "Updated At"] }
+  PUSH: { name: "CMS_PUSH_SUBSCRIPTIONS", headers: ["Subscription ID", "Endpoint", "Keys JSON", "User Agent", "Active", "Created At", "Updated At"] },
+  ACTIVITY: { name: "CMS_ACTIVITY_LOG", headers: ["Activity ID", "Timestamp", "Type", "Title", "Detail", "Batch No", "Reference ID", "Source"] }
 };
 
 function doGet() {
-  return json_({ ok: true, service: "BQQT PO CONTROL v2.7", status: "ready", safety: "legacy-read-only" });
+  return json_({ ok: true, service: "BQQT PO CONTROL v2.8", status: "ready", safety: "legacy-read-only" });
 }
 
 function doPost(e) {
@@ -109,6 +110,7 @@ function registerSources_(payload) {
     ["Keuangan CMS", master.getUrl(), "MANUAL ONLY", "Tidak membuat transaksi dari Google Form", new Date()]
   ]);
   seedBatch4Products_(master, form);
+  logActivity_(master, "SYSTEM", "Koneksi Google diperbarui", "Batch 4 terhubung ke Master", 4, "batch-4", "CMS");
   return { ok: true, message: "Batch 4 terhubung. Manual order dan keuangan baru siap dipakai di CMS.", masterIndexUrl: master.getUrl(), safety: "legacy-read-only" };
 }
 
@@ -146,6 +148,7 @@ function snapshot_() {
     finance: readFinance_(master, active),
     financeAll: readFinance_(master, "ALL"),
     financeSettings: readFinanceSettings_(master),
+    activity: readActivity_(master, 150),
     connection: { configured: true, masterIndexUrl: master.getUrl(), message: "Batch 4 hybrid aktif. Keuangan diisi manual di CMS.", legacyReadOnly: true, cutoverAt: props.getProperty(CFG.CUTOVER_AT) || "" }
   };
 }
@@ -157,6 +160,7 @@ function emptySnapshot_() {
     finance: { batch: 4, idrIncome: 0, idrExpense: 0, idrBalance: 0, usdGross: 0, paypalFee: 0, usdOut: 0, usdNet: 0, usdBalance: 0, usdHeld: 0, usdAvailable: 0, transactions: [] },
     financeAll: { batch: "ALL", idrIncome: 0, idrExpense: 0, idrBalance: 0, usdGross: 0, paypalFee: 0, usdOut: 0, usdNet: 0, usdBalance: 0, usdHeld: 0, usdAvailable: 0, transactions: [] },
     financeSettings: { usdIdrRate: 17000 },
+    activity: [],
     connection: { configured: false, masterIndexUrl: "", message: "Sumber Google belum didaftarkan.", legacyReadOnly: true, cutoverAt: "" }
   };
 }
@@ -199,6 +203,7 @@ function createBatch_(payload) {
   var row = ["batch-" + batchNo, batchNo, name, "DRAFT", form.getPublishedUrl(), master.getUrl(), responseName, "", payload.closeDate || "", "#eaff00", products.length + " artikel. Respons masuk ke Master.", form.getId(), "MASTER", new Date()];
   upsertRowById_(master.getSheetByName(TABLES.BATCHES.name), row[0], row);
   saveProducts_(master, batchNo, products);
+  logActivity_(master, "BATCH", "Batch baru dibuat", name, batchNo, row[0], "CMS");
   return { ok: true, message: "Draft Batch " + batchNo + " jadi. Cek Form, lalu tekan Aktifkan.", batch: batchFromRow_(row) };
 }
 
@@ -219,6 +224,8 @@ function saveManualOrder_(order) {
   var row = [orderId, batchNo, source, String(order.sourceKey || ("CMS:" + orderId)), createdAt, String(order.name || ""), String(order.email || ""), String(order.phone || ""), String(order.country || ""), String(order.address || ""), String(order.note || ""), String(order.shipping || "pending"), String(order.shipmentNote || "")];
   upsertRowById_(master.getSheetByName(TABLES.ORDERS.name), orderId, row);
   replaceItems_(master, orderId, batchNo, items);
+  var activityTitle = isNewOrder ? (source === "FORM" ? "Order Form disinkronkan" : "Order manual ditambahkan") : "Order diperbarui";
+  logActivity_(master, "ORDER", activityTitle, String(order.name || ""), batchNo, orderId, source === "FORM" ? "FORM" : "CMS");
   if (isNewOrder && source === "MANUAL") notifyNewOrder_(batchNo, orderId, "MANUAL");
   return { ok: true, message: "Order manual tersimpan di BQQT PO Master.", orderId: orderId };
 }
@@ -239,7 +246,9 @@ function saveOrderOverride_(order) {
     String(order.country || ""), String(order.address || ""), String(order.note || ""),
     String(order.shipping || "pending"), JSON.stringify(items), new Date(), String(order.shipmentNote || "")
   ];
-  upsertRowById_(ensureMaster_().getSheetByName(TABLES.OVERRIDES.name), id, row);
+  var master = ensureMaster_();
+  upsertRowById_(master.getSheetByName(TABLES.OVERRIDES.name), id, row);
+  logActivity_(master, "ORDER", "Koreksi order disimpan", String(order.name || ""), batchNo, id, "CMS");
   return { ok: true, message: "Koreksi tersimpan di Master. Baris asli tetap utuh.", orderId: id };
 }
 
@@ -314,6 +323,7 @@ function saveFinance_(transaction) {
   var master = ensureMaster_();
   var batchNo = String(transaction.batch) === "0" ? 0 : Number(transaction.batch || 4);
   var id = String(transaction.id || "");
+  var isNewTransaction = !id || id.indexOf("NEW-") === 0;
   if (!id || id.indexOf("NEW-") === 0) id = "FIN-" + batchNo + "-" + Utilities.getUuid();
   var gross = Number(transaction.usdGross || 0);
   var fee = Number(transaction.fee || 0);
@@ -333,6 +343,7 @@ function saveFinance_(transaction) {
     String(transaction.orderId || ""), String(transaction.note || ""), new Date()
   ];
   upsertRowById_(master.getSheetByName(TABLES.FINANCE.name), id, row);
+  logActivity_(master, "FINANCE", isNewTransaction ? "Transaksi ditambahkan" : "Transaksi diperbarui", String(transaction.label || ""), batchNo === 0 ? "1–3" : batchNo, id, "CMS");
   return { ok: true, message: "Transaksi manual " + (batchNo === 0 ? "Historis 1–3" : "Batch " + batchNo) + " tersimpan.", transactionId: id };
 }
 
@@ -341,6 +352,7 @@ function saveFinanceSettings_(payload) {
   var rate = Number(payload.usdIdrRate || 0);
   if (!isFinite(rate) || rate < 1000 || rate > 100000) throw new Error("Kurs USD ke IDR tidak valid.");
   upsertRowById_(master.getSheetByName(TABLES.SETTINGS.name), "USD_IDR_RATE", ["USD_IDR_RATE", rate, new Date()]);
+  logActivity_(master, "SYSTEM", "Kurs USD diperbarui", "Rp" + formatInteger_(rate) + " / USD", "", "USD_IDR_RATE", "CMS");
   return { ok: true, message: "Kurs disimpan: Rp" + formatInteger_(rate) + " / USD.", financeSettings: { usdIdrRate: rate } };
 }
 
@@ -384,6 +396,7 @@ function savePushConfig_(payload) {
   saveSettingValue_(master, "PUSH_PRIVATE_KEY", privateKey);
   PropertiesService.getScriptProperties().setProperty(CFG.PUSH_WEBHOOK, webhookUrl);
   setupNotificationTriggers_();
+  logActivity_(master, "SYSTEM", "Notifikasi dikonfigurasi", "Trigger order aktif", "", "PUSH_CONFIG", "CMS");
   return { ok: true, configured: true, publicKey: publicKey, triggerConfigured: true, message: "Notifikasi order siap dipakai." };
 }
 
@@ -395,7 +408,9 @@ function savePushSubscription_(payload) {
   var id = "PUSH-" + digestId_(endpoint);
   var now = new Date();
   var row = [id, endpoint, JSON.stringify({ p256dh: String(keys.p256dh), auth: String(keys.auth) }), String(payload.userAgent || "").slice(0, 400), true, now, now];
-  upsertRowById_(ensureMaster_().getSheetByName(TABLES.PUSH.name), id, row);
+  var master = ensureMaster_();
+  upsertRowById_(master.getSheetByName(TABLES.PUSH.name), id, row);
+  logActivity_(master, "SYSTEM", "Notifikasi perangkat aktif", "Perangkat admin terdaftar", "", id, "PWA");
   return { ok: true, subscriptionId: id, message: "Notifikasi aktif di perangkat ini." };
 }
 
@@ -472,6 +487,7 @@ function onOrderFormSubmit_(event) {
     var match = name.match(/FORM_B(\d+)/i);
     var batchNo = match ? Number(match[1]) : 4;
     var rowNo = event && event.range ? event.range.getRow() : new Date().getTime();
+    if (batchNo === 4) logActivity_(ensureMaster_(), "ORDER", "Order Form baru", "Respons baru diterima", batchNo, "FORM-" + batchNo + "-" + rowNo, "FORM");
     notifyNewOrder_(batchNo, "FORM-" + batchNo + "-" + rowNo, "FORM");
   } catch (error) { console.error("Push trigger gagal: " + error.message); }
 }
@@ -562,6 +578,7 @@ function importLegacyFinance_(payload) {
     sheet.getRange(2, 1, existingValues.length - 1, TABLES.FINANCE.headers.length).setValues(existingValues.slice(1));
   }
   if (output.length) sheet.getRange(sheet.getLastRow() + 1, 1, output.length, TABLES.FINANCE.headers.length).setValues(output);
+  logActivity_(ensureMaster_(), "IMPORT", "Import keuangan selesai", added + " baru · " + repaired + " diperbaiki", "1–4", "FINANCE_IMPORT", "CMS");
   return {
     ok: true,
     message: added + " transaksi ditambah, " + repaired + " transaksi impor diperbaiki, " + unchanged + " sudah benar. Transaksi manual CMS tidak disentuh.",
@@ -670,7 +687,47 @@ function setBatchStatus_(payload) {
   sheet.getRange(target + 1, 4).setValue(status);
   if (String(values[target][12]) === "MASTER") setFormAccepting_(values[target][11] || values[target][4], status === "ACTIVE");
   var suffix = String(values[target][12]) === "LEGACY_READ_ONLY" ? " Form lama tidak diubah." : "";
+  logActivity_(master, "BATCH", "Status batch diubah", "Batch " + batchNo + " → " + status, batchNo, "batch-" + batchNo, "CMS");
   return { ok: true, message: "Batch " + batchNo + " sekarang " + status + "." + suffix };
+}
+
+function logActivity_(master, type, title, detail, batchNo, referenceId, source) {
+  var lock = LockService.getScriptLock();
+  try {
+    if (!lock.tryLock(5000)) return;
+    var sheet = master.getSheetByName(TABLES.ACTIVITY.name);
+    if (!sheet) return;
+    sheet.appendRow([
+      "LOG-" + new Date().getTime() + "-" + Utilities.getUuid(), new Date(), String(type || "SYSTEM").toUpperCase(),
+      String(title || "Aktivitas sistem").slice(0, 180), String(detail || "").slice(0, 500), String(batchNo === undefined ? "" : batchNo),
+      String(referenceId || "").slice(0, 180), String(source || "CMS").slice(0, 80)
+    ]);
+  } catch (error) {
+    console.warn("Activity log gagal: " + error.message);
+  } finally {
+    try { if (lock.hasLock()) lock.releaseLock(); } catch (ignore) {}
+  }
+}
+
+function readActivity_(master, limit) {
+  var sheet = master.getSheetByName(TABLES.ACTIVITY.name);
+  if (!sheet || sheet.getLastRow() < 2) return [];
+  var count = Math.max(1, Math.min(Number(limit || 150), 300));
+  var last = sheet.getLastRow();
+  var start = Math.max(2, last - count + 1);
+  var length = last - start + 1;
+  var range = sheet.getRange(start, 1, length, TABLES.ACTIVITY.headers.length);
+  var display = range.getDisplayValues();
+  var raw = range.getValues();
+  var out = [];
+  for (var r = display.length - 1; r >= 0; r--) {
+    var date = raw[r][1] instanceof Date ? raw[r][1].toISOString() : String(display[r][1] || "");
+    out.push({
+      id: display[r][0], timestamp: date, type: display[r][2] || "SYSTEM", title: display[r][3] || "Aktivitas sistem",
+      detail: display[r][4] || "", batch: display[r][5] || "", referenceId: display[r][6] || "", source: display[r][7] || "CMS"
+    });
+  }
+  return out;
 }
 
 function ensureMaster_() {

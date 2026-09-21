@@ -88,6 +88,11 @@ export const demoSnapshot = {
   financeSettings: {
     usdIdrRate: 17000,
   },
+  activity: [
+    { id: "LOG-DEMO-3", timestamp: new Date().toISOString(), type: "ORDER", title: "Order manual ditambahkan", detail: "Batch 4", batch: 4, referenceId: "ORD-4-demo", source: "CMS" },
+    { id: "LOG-DEMO-2", timestamp: new Date(Date.now() - 3600000).toISOString(), type: "FINANCE", title: "Transaksi disimpan", detail: "Order Indonesia", batch: 4, referenceId: "F-110", source: "CMS" },
+    { id: "LOG-DEMO-1", timestamp: new Date(Date.now() - 7200000).toISOString(), type: "SYSTEM", title: "Koneksi Google aktif", detail: "BQQT PO Master siap", batch: 4, referenceId: "batch-4", source: "CMS" },
+  ],
   connection: {
     configured: false,
     masterIndexUrl: "",
