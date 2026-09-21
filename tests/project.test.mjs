@@ -13,7 +13,7 @@ test("Vercel environment contract is complete", () => {
 
 test("Apps Script exposes all CMS actions", () => {
   const code = read("google-apps-script/Code.gs");
-  for (const action of ["snapshot", "registerSources", "createBatch", "saveManualOrder", "updateOrder", "saveFinance", "previewFinanceImport", "importLegacyFinance", "setBatchStatus"]) {
+  for (const action of ["snapshot", "registerSources", "createBatch", "saveManualOrder", "updateOrder", "saveFinance", "saveFinanceSettings", "previewFinanceImport", "importLegacyFinance", "setBatchStatus"]) {
     assert.match(code, new RegExp(`case \\\"${action}\\\"`));
   }
   assert.match(code, /CMS_SHARED_SECRET/);
@@ -60,6 +60,30 @@ test("legacy finance import reads all rows once without changing source", () => 
   assert.match(page, /Import semua transaksi lama/);
   assert.match(page, /Historis 1–3/);
   assert.match(page, /Preview transaksi/);
+});
+
+test("finance report includes the complete legacy dashboard breakdown", () => {
+  const page = read("app/page.tsx");
+  const code = read("google-apps-script/Code.gs");
+  for (const label of ["Pendapatan IDR", "Total pendapatan (estimasi IDR)", "Biaya produksi (estimasi IDR)", "Profit bersih (estimasi IDR)", "MODAL & HUTANG", "PAYPAL AUDIT"]) {
+    assert.match(page, new RegExp(label.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "i"));
+  }
+  assert.match(page, /buildFinanceReport/);
+  assert.match(page, /saveFinanceSettings/);
+  assert.match(code, /CMS_SETTINGS/);
+  assert.match(code, /USD_IDR_RATE/);
+});
+
+test("buyer payment proof is read from Form Response without changing it", () => {
+  const code = read("google-apps-script/Code.gs");
+  const page = read("app/page.tsx");
+  const types = read("lib/types.ts");
+  assert.match(code, /upload proof of payment/);
+  assert.match(code, /function attachMasterProofLinks_/);
+  assert.match(code, /function firstUrl_/);
+  assert.match(types, /proofUrl\?: string/);
+  assert.match(page, /Lihat bukti TF/);
+  assert.match(page, /BUKTI TRANSFER BUYER/);
 });
 
 test("public Form links are rejected with a clear editor-link instruction", () => {

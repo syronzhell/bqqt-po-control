@@ -6,6 +6,23 @@ import type { Batch, FinanceSummary, FinanceTransaction, Order, OrderItem, Produ
 
 type ProductDraft = { name: string; priceIdr: string; priceUsd: string; sizes: string };
 type FinanceImportPreview = { sourceName: string; totalRows: number; historyRows: number; batch4Rows: number; firstDate: string; lastDate: string; totals: { idrIn: number; idrOut: number; usdGross: number; fee: number; usdOut: number } };
+type PaypalAuditRow = FinanceTransaction & { audit: "OK" | "TRANSFER" | "IDR SIDE" | "ISI STATUS" | "CEK NETO"; needsAttention: boolean };
+type FinanceReport = {
+  revenueIdr: number;
+  revenueUsdNet: number;
+  totalRevenueIdr: number;
+  productionCostIdr: number;
+  operatingCostIdr: number;
+  refundIdr: number;
+  netProfitIdr: number;
+  convertedUsd: number;
+  totalCapital: number;
+  debtIn: number;
+  debtPaid: number;
+  remainingDebt: number;
+  paypalRows: PaypalAuditRow[];
+  paypalAuditCount: number;
+};
 
 const nav: { id: View; label: string; icon: Parameters<typeof Icon>[0]["name"] }[] = [
   { id: "overview", label: "Overview", icon: "grid" },
@@ -29,9 +46,66 @@ const idr = new Intl.NumberFormat("id-ID", { style: "currency", currency: "IDR",
 const usd = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", minimumFractionDigits: 2 });
 
 function summarizeFinance(transactions: FinanceTransaction[], batch: number | string): FinanceSummary {
-  const totals = transactions.reduce((sum, item) => ({ idrIncome: sum.idrIncome + item.idrIn, idrExpense: sum.idrExpense + item.idrOut, usdGross: sum.usdGross + item.usdGross, paypalFee: sum.paypalFee + item.fee, usdOut: sum.usdOut + item.usdOut, usdHeld: sum.usdHeld + (item.status === "DITAHAN" ? item.usdGross - item.fee : 0) }), { idrIncome: 0, idrExpense: 0, usdGross: 0, paypalFee: 0, usdOut: 0, usdHeld: 0 });
+  const totals = transactions.reduce((sum, item) => ({ idrIncome: sum.idrIncome + Number(item.idrIn || 0), idrExpense: sum.idrExpense + Number(item.idrOut || 0), usdGross: sum.usdGross + Number(item.usdGross || 0), paypalFee: sum.paypalFee + Number(item.fee || 0), usdOut: sum.usdOut + Number(item.usdOut || 0), usdHeld: sum.usdHeld + (item.status === "DITAHAN" ? Number(item.usdGross || 0) - Number(item.fee || 0) : 0) }), { idrIncome: 0, idrExpense: 0, usdGross: 0, paypalFee: 0, usdOut: 0, usdHeld: 0 });
   const usdBalance = totals.usdGross - totals.paypalFee - totals.usdOut;
   return { batch, ...totals, idrBalance: totals.idrIncome - totals.idrExpense, usdNet: totals.usdGross - totals.paypalFee, usdBalance, usdAvailable: usdBalance - totals.usdHeld, transactions };
+}
+
+function normalizedCategory(value: string) {
+  return String(value || "").trim().toLowerCase().replace(/\s+/g, " ");
+}
+
+function categoryGroup(value: string) {
+  const category = normalizedCategory(value);
+  if (["pendapatan", "pendapatan kaos", "ongkir masuk"].includes(category)) return "revenue";
+  if (category === "biaya produksi") return "production";
+  if (["operasional", "biaya pengiriman"].includes(category)) return "operating";
+  if (category === "refund") return "refund";
+  if (category === "modal") return "capital";
+  if (category === "hutang masuk") return "debt-in";
+  if (["bayar hutang", "hutang keluar"].includes(category)) return "debt-paid";
+  if (category === "transfer / konversi") return "conversion";
+  return "other";
+}
+
+function paypalAudit(item: FinanceTransaction): PaypalAuditRow["audit"] {
+  const gross = Number(item.usdGross || 0);
+  const fee = Number(item.fee || 0);
+  if (Number(item.usdOut || 0) > 0) return "TRANSFER";
+  if (gross <= 0) return "IDR SIDE";
+  if (fee < 0 || fee > gross) return "CEK NETO";
+  if (!["AVAILABLE", "DITAHAN"].includes(String(item.status || "").toUpperCase())) return "ISI STATUS";
+  return "OK";
+}
+
+function buildFinanceReport(transactions: FinanceTransaction[], usdIdrRate: number): FinanceReport {
+  const rate = Number(usdIdrRate || 17000);
+  const report: FinanceReport = { revenueIdr: 0, revenueUsdNet: 0, totalRevenueIdr: 0, productionCostIdr: 0, operatingCostIdr: 0, refundIdr: 0, netProfitIdr: 0, convertedUsd: 0, totalCapital: 0, debtIn: 0, debtPaid: 0, remainingDebt: 0, paypalRows: [], paypalAuditCount: 0 };
+  for (const item of transactions) {
+    const group = categoryGroup(item.type);
+    const idrIn = Number(item.idrIn || 0);
+    const idrOut = Number(item.idrOut || 0);
+    const usdNet = Number(item.usdGross || 0) - Number(item.fee || 0);
+    const usdOut = Number(item.usdOut || 0);
+    if (group === "revenue") { report.revenueIdr += idrIn; report.revenueUsdNet += usdNet; }
+    if (group === "production") report.productionCostIdr += idrOut + usdOut * rate;
+    if (group === "operating") report.operatingCostIdr += idrOut + usdOut * rate;
+    if (group === "refund") report.refundIdr += idrOut + usdOut * rate;
+    if (group === "capital") report.totalCapital += idrIn;
+    if (group === "debt-in") report.debtIn += idrIn;
+    if (group === "debt-paid") report.debtPaid += idrOut;
+    if (group === "conversion") report.convertedUsd += usdOut;
+    if (String(item.paymentMethod || "").toLowerCase() === "paypal") {
+      const audit = paypalAudit(item);
+      const needsAttention = !["OK", "TRANSFER", "IDR SIDE"].includes(audit);
+      report.paypalRows.push({ ...item, audit, needsAttention });
+      if (needsAttention) report.paypalAuditCount += 1;
+    }
+  }
+  report.totalRevenueIdr = report.revenueIdr + report.revenueUsdNet * rate;
+  report.netProfitIdr = report.totalRevenueIdr - report.productionCostIdr - report.operatingCostIdr - report.refundIdr;
+  report.remainingDebt = report.debtIn - report.debtPaid;
+  return report;
 }
 
 export default function Home() {
@@ -228,7 +302,7 @@ function Orders({ data, setData, flash }: { data: Snapshot; setData: (data: Snap
     const first = data.products[0];
     setSelected({ id: `NEW-${Date.now()}`, batch: data.activeBatch, source: "MANUAL", name: "", email: "", phone: "", address: "", country: "", article: first?.article || "", size: first?.sizes[0] || "M", qty: 1, shipping: "pending", note: "", legacyLocked: false, items: [{ article: first?.article || "", size: first?.sizes[0] || "M", qty: 1 }] });
   }
-  return <><PageTitle kicker="ORDER & SHIPMENT" title={`Batch ${data.activeBatch}: ${data.orders.length} order.`} copy="Form Batch 4 terus terbaca. Koreksi order lama disimpan terpisah, jadi data asli tidak berubah." actions={<button className="button primary" onClick={createManual}><Icon name="plus"/>Input manual</button>}/><section className="panel table-panel"><div className="table-toolbar"><div className="search-box"><Icon name="search"/><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Cari nama, email, artikel…"/></div><div className="segmented"><button className={source === "ALL" ? "active" : ""} onClick={() => setSource("ALL")}>Semua</button><button className={source === "FORM" ? "active" : ""} onClick={() => setSource("FORM")}>Form</button><button className={source === "MANUAL" ? "active" : ""} onClick={() => setSource("MANUAL")}>Manual</button></div></div><div className="table-scroll"><table><thead><tr><th>Buyer</th><th>Sumber</th><th>Negara</th><th>Artikel</th><th>Size</th><th>Qty</th><th>Label</th><th></th></tr></thead><tbody>{filtered.map((order) => <tr key={order.id}><td><b>{order.name}</b><span>{order.email}</span></td><td><span className={`source-pill ${order.source === "FORM" ? "auto" : "manual"}`}>{order.source}</span>{order.hasOverride ? <span className="locked-text">KOREKSI CMS</span> : order.legacyLocked && <span className="locked-text">SUMBER LAMA</span>}</td><td>{order.country}</td><td className="article-cell">{order.items.map((item, index) => <span className="item-line" key={`${item.article}-${item.size}-${index}`}>{item.qty}× {item.article}</span>)}</td><td>{order.items.map((item, index) => <b className="item-line" key={`${item.article}-${item.size}-${index}`}>{item.size || "—"}</b>)}</td><td>{order.qty}</td><td>{order.labelUrl ? <a className="table-link" href={order.labelUrl} target="_blank" rel="noreferrer">Buka</a> : "—"}</td><td><button className="icon-button" onClick={() => setSelected(order)} aria-label={`${order.legacyLocked ? "Koreksi" : "Edit"} ${order.name}`}><Icon name="edit"/></button></td></tr>)}</tbody></table></div>{filtered.length === 0 && <div className="empty-state">Tidak ada order yang cocok.</div>}</section>{selected && <OrderEditor order={selected} products={data.products} onClose={() => setSelected(null)} onSave={save}/>}</>;
+  return <><PageTitle kicker="ORDER & SHIPMENT" title={`Batch ${data.activeBatch}: ${data.orders.length} order.`} copy="Form Batch 4 terus terbaca. Koreksi order lama disimpan terpisah, jadi data asli tidak berubah." actions={<button className="button primary" onClick={createManual}><Icon name="plus"/>Input manual</button>}/><section className="panel table-panel"><div className="table-toolbar"><div className="search-box"><Icon name="search"/><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Cari nama, email, artikel…"/></div><div className="segmented"><button className={source === "ALL" ? "active" : ""} onClick={() => setSource("ALL")}>Semua</button><button className={source === "FORM" ? "active" : ""} onClick={() => setSource("FORM")}>Form</button><button className={source === "MANUAL" ? "active" : ""} onClick={() => setSource("MANUAL")}>Manual</button></div></div><div className="table-scroll"><table><thead><tr><th>Buyer</th><th>Sumber</th><th>Negara</th><th>Artikel</th><th>Size</th><th>Qty</th><th>Bukti TF</th><th>Label</th><th></th></tr></thead><tbody>{filtered.map((order) => <tr key={order.id}><td><b>{order.name}</b><span>{order.email}</span></td><td><span className={`source-pill ${order.source === "FORM" ? "auto" : "manual"}`}>{order.source}</span>{order.hasOverride ? <span className="locked-text">KOREKSI CMS</span> : order.legacyLocked && <span className="locked-text">SUMBER LAMA</span>}</td><td>{order.country}</td><td className="article-cell">{order.items.map((item, index) => <span className="item-line" key={`${item.article}-${item.size}-${index}`}>{item.qty}× {item.article}</span>)}</td><td>{order.items.map((item, index) => <b className="item-line" key={`${item.article}-${item.size}-${index}`}>{item.size || "—"}</b>)}</td><td>{order.qty}</td><td>{order.proofUrl ? <a className="proof-link" href={order.proofUrl} target="_blank" rel="noreferrer"><Icon name="external"/>Lihat</a> : "—"}</td><td>{order.labelUrl ? <a className="table-link" href={order.labelUrl} target="_blank" rel="noreferrer">Buka</a> : "—"}</td><td><button className="icon-button" onClick={() => setSelected(order)} aria-label={`${order.legacyLocked ? "Koreksi" : "Edit"} ${order.name}`}><Icon name="edit"/></button></td></tr>)}</tbody></table></div>{filtered.length === 0 && <div className="empty-state">Tidak ada order yang cocok.</div>}</section>{selected && <OrderEditor order={selected} products={data.products} onClose={() => setSelected(null)} onSave={save}/>}</>;
 }
 
 function OrderEditor({ order, products, onClose, onSave }: { order: Order; products: Product[]; onClose: () => void; onSave: (order: Order) => Promise<void> }) {
@@ -244,17 +318,32 @@ function OrderEditor({ order, products, onClose, onSave }: { order: Order; produ
   }
   function sizesFor(article: string) { return products.find((item) => item.article === article)?.sizes || ["M", "L", "XL", "XXL", "Other"]; }
   async function submit(event: FormEvent) { event.preventDefault(); setBusy(true); await onSave(draft).finally(() => setBusy(false)); }
-  return <div className="modal-backdrop" onMouseDown={onClose}><form className="drawer wide-drawer" onSubmit={submit} onMouseDown={(event) => event.stopPropagation()}><div className="drawer-head"><div><span className="kicker">{order.legacyLocked ? "KOREKSI AMAN" : "MANUAL"} / BATCH {order.batch}</span><h2>{order.id.startsWith("NEW-") ? "Input order" : order.legacyLocked ? "Koreksi order" : "Edit order"}</h2></div><button type="button" className="icon-button" onClick={onClose}><Icon name="close"/></button></div>{order.legacyLocked && <div className="safe-edit-note"><b>Data asli tidak berubah.</b><span>Koreksi ini hanya dipakai oleh dashboard dan recap CMS.</span></div>}<div className="form-grid"><Field label="Nama"><input required value={draft.name} onChange={(e) => field("name", e.target.value)}/></Field><Field label="Email"><input type="email" value={draft.email} onChange={(e) => field("email", e.target.value)}/></Field><Field label="WhatsApp"><input value={draft.phone || ""} onChange={(e) => field("phone", e.target.value)}/></Field><Field label="Negara"><input value={draft.country} onChange={(e) => field("country", e.target.value)}/></Field><Field label="Alamat" wide><textarea value={draft.address || ""} onChange={(e) => field("address", e.target.value)}/></Field></div><div className="item-editor"><div className="section-title-row"><div><span className="eyebrow">ARTIKEL BUYER</span><h3>{draft.items.length} baris item</h3></div><button type="button" className="button outline small" onClick={() => setDraft({ ...draft, items: [...draft.items, { article: products[0]?.article || "", size: products[0]?.sizes[0] || "M", qty: 1 }] })}><Icon name="plus"/>Tambah artikel</button></div>{draft.items.map((item, index) => <div className="manual-item-row" key={index}><span>{String(index + 1).padStart(2,"0")}</span><Field label="Artikel"><select required value={item.article} onChange={(e) => updateItem(index, "article", e.target.value)}><option value="">Pilih artikel</option>{!products.some((product) => product.article === item.article) && item.article && <option value={item.article}>{item.article}</option>}{products.map((product) => <option key={product.id} value={product.article}>{product.article}</option>)}</select></Field><Field label="Size"><select value={item.size} onChange={(e) => updateItem(index, "size", e.target.value)}>{!sizesFor(item.article).includes(item.size) && item.size && <option>{item.size}</option>}{sizesFor(item.article).map((size) => <option key={size}>{size}</option>)}</select></Field><Field label="Qty"><input type="number" min="1" max="99" value={item.qty} onChange={(e) => updateItem(index, "qty", Number(e.target.value))}/></Field><button type="button" className="icon-button danger" disabled={draft.items.length === 1} onClick={() => setDraft({ ...draft, items: draft.items.filter((_, i) => i !== index) })}><Icon name="close"/></button></div>)}</div><div className="form-grid"><Field label="Catatan" wide><textarea value={draft.note || ""} onChange={(e) => field("note", e.target.value)}/></Field></div><div className="drawer-actions"><button type="button" className="button ghost" onClick={onClose}>Batal</button><button className="button primary" disabled={busy}>{busy ? "Menyimpan…" : order.legacyLocked ? "Simpan koreksi" : "Simpan ke Master"}</button></div></form></div>;
+  return <div className="modal-backdrop" onMouseDown={onClose}><form className="drawer wide-drawer" onSubmit={submit} onMouseDown={(event) => event.stopPropagation()}><div className="drawer-head"><div><span className="kicker">{order.legacyLocked ? "KOREKSI AMAN" : "MANUAL"} / BATCH {order.batch}</span><h2>{order.id.startsWith("NEW-") ? "Input order" : order.legacyLocked ? "Koreksi order" : "Edit order"}</h2></div><button type="button" className="icon-button" onClick={onClose}><Icon name="close"/></button></div>{order.legacyLocked && <div className="safe-edit-note"><b>Data asli tidak berubah.</b><span>Koreksi ini hanya dipakai oleh dashboard dan recap CMS.</span></div>}{order.proofUrl && <div className="proof-card"><div><span className="eyebrow">PAYMENT PROOF</span><b>Bukti transfer buyer tersedia.</b><small>Dibaca langsung dari Form Response. File asli tidak dipindahkan.</small></div><a className="button outline" href={order.proofUrl} target="_blank" rel="noreferrer"><Icon name="external"/>Lihat bukti TF</a></div>}<div className="form-grid"><Field label="Nama"><input required value={draft.name} onChange={(e) => field("name", e.target.value)}/></Field><Field label="Email"><input type="email" value={draft.email} onChange={(e) => field("email", e.target.value)}/></Field><Field label="WhatsApp"><input value={draft.phone || ""} onChange={(e) => field("phone", e.target.value)}/></Field><Field label="Negara"><input value={draft.country} onChange={(e) => field("country", e.target.value)}/></Field><Field label="Alamat" wide><textarea value={draft.address || ""} onChange={(e) => field("address", e.target.value)}/></Field></div><div className="item-editor"><div className="section-title-row"><div><span className="eyebrow">ARTIKEL BUYER</span><h3>{draft.items.length} baris item</h3></div><button type="button" className="button outline small" onClick={() => setDraft({ ...draft, items: [...draft.items, { article: products[0]?.article || "", size: products[0]?.sizes[0] || "M", qty: 1 }] })}><Icon name="plus"/>Tambah artikel</button></div>{draft.items.map((item, index) => <div className="manual-item-row" key={index}><span>{String(index + 1).padStart(2,"0")}</span><Field label="Artikel"><select required value={item.article} onChange={(e) => updateItem(index, "article", e.target.value)}><option value="">Pilih artikel</option>{!products.some((product) => product.article === item.article) && item.article && <option value={item.article}>{item.article}</option>}{products.map((product) => <option key={product.id} value={product.article}>{product.article}</option>)}</select></Field><Field label="Size"><select value={item.size} onChange={(e) => updateItem(index, "size", e.target.value)}>{!sizesFor(item.article).includes(item.size) && item.size && <option>{item.size}</option>}{sizesFor(item.article).map((size) => <option key={size}>{size}</option>)}</select></Field><Field label="Qty"><input type="number" min="1" max="99" value={item.qty} onChange={(e) => updateItem(index, "qty", Number(e.target.value))}/></Field><button type="button" className="icon-button danger" disabled={draft.items.length === 1} onClick={() => setDraft({ ...draft, items: draft.items.filter((_, i) => i !== index) })}><Icon name="close"/></button></div>)}</div><div className="form-grid"><Field label="Catatan" wide><textarea value={draft.note || ""} onChange={(e) => field("note", e.target.value)}/></Field></div><div className="drawer-actions"><button type="button" className="button ghost" onClick={onClose}>Batal</button><button className="button primary" disabled={busy}>{busy ? "Menyimpan…" : order.legacyLocked ? "Simpan koreksi" : "Simpan ke Master"}</button></div></form></div>;
 }
 
 function Finance({ data, setData, flash }: { data: Snapshot; setData: (data: Snapshot) => void; flash: (message: string) => void }) {
   const [selected, setSelected] = useState<FinanceTransaction | null>(null);
   const [importing, setImporting] = useState(false);
   const [filter, setFilter] = useState("ALL");
+  const [rateDraft, setRateDraft] = useState(String(data.financeSettings?.usdIdrRate || 17000));
+  const [rateBusy, setRateBusy] = useState(false);
   const allTransactions = data.financeAll?.transactions || data.finance.transactions;
   const visibleTransactions = filter === "ALL" ? allTransactions : allTransactions.filter((item) => Number(item.batch) === Number(filter));
   const summary = summarizeFinance(visibleTransactions, filter);
+  const rate = Number(data.financeSettings?.usdIdrRate || 17000);
+  const report = buildFinanceReport(visibleTransactions, rate);
   const filterLabel = filter === "ALL" ? "SEMUA" : filter === "0" ? "HISTORIS 1–3" : `BATCH ${filter}`;
+  const proofByOrderId = new Map(data.orders.filter((order) => order.proofUrl).map((order) => [order.id, order.proofUrl as string]));
+  const ordersWithProof = data.orders.filter((order) => order.proofUrl && order.name.trim().length >= 4);
+
+  function proofForTransaction(item: FinanceTransaction) {
+    const direct = proofByOrderId.get(String(item.orderId || ""));
+    if (direct) return direct;
+    const reference = `${item.label} ${item.note || ""}`.trim().toLowerCase().replace(/\s+/g, " ");
+    return ordersWithProof.find((order) => reference.includes(order.name.trim().toLowerCase().replace(/\s+/g, " ")))?.proofUrl;
+  }
+
+  useEffect(() => setRateDraft(String(data.financeSettings?.usdIdrRate || 17000)), [data.financeSettings?.usdIdrRate]);
 
   async function reload() {
     const fresh = await cms("snapshot") as Snapshot;
@@ -279,20 +368,73 @@ function Finance({ data, setData, flash }: { data: Snapshot; setData: (data: Sna
     }
   }
 
+  async function saveRate(event: FormEvent) {
+    event.preventDefault();
+    const usdIdrRate = Number(rateDraft);
+    if (!usdIdrRate || usdIdrRate < 1000) return flash("Isi kurs USD ke IDR yang benar.");
+    setRateBusy(true);
+    try {
+      const result = await cms("saveFinanceSettings", { usdIdrRate });
+      if (data.mode === "live") await reload();
+      else setData({ ...data, financeSettings: { usdIdrRate } });
+      flash(result.message || "Kurs tersimpan.");
+    } catch (error) { flash(error instanceof Error ? error.message : "Kurs gagal disimpan."); }
+    finally { setRateBusy(false); }
+  }
+
   function newTransaction() {
     const batch = filter === "ALL" ? data.activeBatch : Number(filter);
     setSelected({ id: `NEW-${Date.now()}`, date: new Date().toISOString().slice(0,10), batch, label: "", type: "Pendapatan", currency: "IDR", idrIn: 0, idrOut: 0, usdGross: 0, fee: 0, usdOut: 0, status: "-", paymentMethod: "Manual", orderId: "", note: "" });
   }
 
   return <>
-    <PageTitle kicker="FINANCE LEDGER" title="Keuangan BQQT." copy="Seluruh transaksi lama bisa diimpor mulai No. 1. Transaksi baru tetap dicatat manual." actions={<><button className="button outline" onClick={() => setImporting(true)}><Icon name="sheet"/>Import sheet lama</button><button className="button primary" onClick={newTransaction}><Icon name="plus"/>Tambah transaksi</button></>}/>
+    <PageTitle kicker="FINANCE REPORT" title="Keuangan BQQT." copy="Ringkasan bisnis, PayPal audit, modal, hutang, dan ledger transaksi dalam satu halaman." actions={<><button className="button outline" onClick={() => setImporting(true)}><Icon name="sheet"/>Import sheet lama</button><button className="button primary" onClick={newTransaction}><Icon name="plus"/>Tambah transaksi</button></>}/>
     <div className="manual-finance-banner"><b>MANUAL + IMPORT</b><span>Import hanya menyalin ledger lama sekali. Google Form tidak pernah membuat transaksi keuangan.</span></div>
     <div className="segmented finance-filter"><button className={filter === "ALL" ? "active" : ""} onClick={() => setFilter("ALL")}>Semua</button><button className={filter === "0" ? "active" : ""} onClick={() => setFilter("0")}>Historis 1–3</button>{data.batches.filter((batch) => typeof batch.number === "number").map((batch) => <button key={batch.id} className={filter === String(batch.number) ? "active" : ""} onClick={() => setFilter(String(batch.number))}>Batch {batch.number}</button>)}</div>
-    <section className="metrics-grid finance-metrics"><Metric label="IDR MASUK" value={idr.format(summary.idrIncome)} note={filterLabel} tone="acid"/><Metric label="SALDO IDR" value={idr.format(summary.idrBalance)} note={`${idr.format(summary.idrExpense)} keluar`}/><Metric label="PAYPAL AVAILABLE" value={usd.format(summary.usdAvailable)} note={`${usd.format(summary.usdHeld)} ditahan`} tone="cyan"/><Metric label="SALDO USD" value={usd.format(summary.usdBalance)} note={`${usd.format(summary.paypalFee)} fee · ${usd.format(summary.usdOut)} keluar`}/></section>
-    <section className="panel table-panel"><div className="panel-head padded"><div><span className="eyebrow">TRANSACTION LEDGER</span><h2>{visibleTransactions.length} transaksi</h2></div><span className="status-pill active">{filterLabel}</span></div><div className="table-scroll"><table><thead><tr><th>Tanggal</th><th>Batch</th><th>Transaksi</th><th>Kategori</th><th>Mata uang</th><th>IDR Masuk</th><th>IDR Keluar</th><th>USD Bruto</th><th>Fee</th><th>USD Keluar</th><th>Status</th><th></th></tr></thead><tbody>{visibleTransactions.map((item) => <tr key={item.id}><td>{item.date}</td><td><span className="source-pill auto">{Number(item.batch) === 0 ? "1–3" : item.batch}</span></td><td><b>{item.label}</b><span>{item.paymentMethod || "Manual"}{item.note ? ` · ${item.note}` : ""}</span></td><td>{item.type}</td><td><b>{item.currency}</b></td><td>{item.idrIn ? idr.format(item.idrIn) : "—"}</td><td>{item.idrOut ? idr.format(item.idrOut) : "—"}</td><td>{item.usdGross ? usd.format(item.usdGross) : "—"}</td><td>{item.fee ? usd.format(item.fee) : "—"}</td><td>{item.usdOut ? usd.format(item.usdOut) : "—"}</td><td><span className={`source-pill ${item.status === "DITAHAN" ? "manual" : "auto"}`}>{item.status}</span></td><td><button className="icon-button" onClick={() => setSelected(item)} aria-label={`Edit ${item.label}`}><Icon name="edit"/></button></td></tr>)}</tbody></table></div>{visibleTransactions.length === 0 && <div className="empty-state">Belum ada transaksi pada kelompok ini.</div>}</section>
+    <section className="metrics-grid finance-metrics"><Metric label="SALDO KAS IDR" value={idr.format(summary.idrBalance)} note={`${idr.format(summary.idrIncome)} masuk · ${idr.format(summary.idrExpense)} keluar`} tone="acid"/><Metric label="PAYPAL AVAILABLE" value={usd.format(summary.usdAvailable)} note={`${usd.format(summary.usdBalance)} saldo total`} tone="cyan"/><Metric label="PAYPAL DITAHAN" value={usd.format(summary.usdHeld)} note={filterLabel}/><Metric label="PROFIT BERSIH*" value={idr.format(report.netProfitIdr)} note={`Kurs ${idr.format(rate)} / USD`}/></section>
+
+    <section className="finance-report-grid">
+      <article className="panel finance-report-card">
+        <div className="panel-head"><div><span className="eyebrow">RINGKASAN BISNIS</span><h2>Estimasi pendapatan & biaya</h2></div><span className="status-pill active">{filterLabel}</span></div>
+        <div className="report-rows">
+          <ReportRow label="Pendapatan IDR" value={idr.format(report.revenueIdr)}/>
+          <ReportRow label="Pendapatan USD neto" value={usd.format(report.revenueUsdNet)}/>
+          <ReportRow label="Total pendapatan (estimasi IDR)" value={idr.format(report.totalRevenueIdr)} strong/>
+          <ReportRow label="Biaya produksi (estimasi IDR)" value={idr.format(report.productionCostIdr)}/>
+          <ReportRow label="Operasional (estimasi IDR)" value={idr.format(report.operatingCostIdr)}/>
+          <ReportRow label="Refund (estimasi IDR)" value={idr.format(report.refundIdr)}/>
+          <ReportRow label="Profit bersih (estimasi IDR)" value={idr.format(report.netProfitIdr)} strong/>
+        </div>
+      </article>
+
+      <article className="panel finance-report-card paypal-card">
+        <div className="panel-head"><div><span className="eyebrow">PAYPAL</span><h2>Saldo dan status dana</h2></div></div>
+        <form className="rate-editor" onSubmit={saveRate}><label><span>Kurs USD → IDR</span><input type="number" min="1000" step="1" value={rateDraft} onChange={(event) => setRateDraft(event.target.value)}/></label><button className="button outline small" disabled={rateBusy}>{rateBusy ? "Menyimpan…" : "Simpan kurs"}</button></form>
+        <div className="report-rows">
+          <ReportRow label="Pendapatan bruto USD" value={usd.format(summary.usdGross)}/>
+          <ReportRow label="Fee PayPal tercatat" value={usd.format(summary.paypalFee)}/>
+          <ReportRow label="Pendapatan neto USD" value={usd.format(summary.usdNet)}/>
+          <ReportRow label="Sudah dikonversi / keluar" value={usd.format(report.convertedUsd)}/>
+          <ReportRow label="Saldo PayPal total" value={usd.format(summary.usdBalance)} strong/>
+          <ReportRow label="Dana ditahan" value={usd.format(summary.usdHeld)}/>
+          <ReportRow label="Dana available" value={usd.format(summary.usdAvailable)} strong/>
+          <ReportRow label="Perlu dicek" value={`${report.paypalAuditCount} transaksi`} alert={report.paypalAuditCount > 0}/>
+        </div>
+      </article>
+    </section>
+
+    <section className="panel debt-panel"><div><span className="eyebrow">MODAL & HUTANG</span><h2>Posisi pendanaan</h2></div><div className="debt-grid"><ReportRow label="Total modal" value={idr.format(report.totalCapital)}/><ReportRow label="Hutang masuk" value={idr.format(report.debtIn)}/><ReportRow label="Bayar hutang" value={idr.format(report.debtPaid)}/><ReportRow label="Sisa hutang" value={idr.format(report.remainingDebt)} strong/></div></section>
+
+    <details className="panel paypal-audit-panel" open={report.paypalAuditCount > 0}><summary><div><span className="eyebrow">PAYPAL AUDIT</span><h2>{report.paypalAuditCount ? `${report.paypalAuditCount} transaksi perlu dicek` : "Semua transaksi PayPal terbaca"}</h2></div><span>{report.paypalRows.length} baris PayPal</span></summary><div className="table-scroll"><table><thead><tr><th>Tanggal</th><th>Transaksi</th><th>Bruto</th><th>Fee</th><th>Neto</th><th>USD Keluar</th><th>Status</th><th>Audit</th></tr></thead><tbody>{report.paypalRows.map((item) => <tr key={`audit-${item.id}`}><td>{item.date}</td><td><b>{item.label}</b><span>{item.note || item.paymentMethod}</span></td><td>{item.usdGross ? usd.format(item.usdGross) : "—"}</td><td>{item.fee ? usd.format(item.fee) : usd.format(0)}</td><td>{item.usdGross ? usd.format(item.usdGross - item.fee) : "—"}</td><td>{item.usdOut ? usd.format(item.usdOut) : "—"}</td><td>{item.status}</td><td><span className={`audit-pill ${item.needsAttention ? "warning" : "ok"}`}>{item.audit}</span></td></tr>)}</tbody></table></div>{report.paypalRows.length === 0 && <div className="empty-state">Belum ada transaksi PayPal pada filter ini.</div>}</details>
+
+    <section className="panel table-panel"><div className="panel-head padded"><div><span className="eyebrow">TRANSACTION LEDGER</span><h2>{visibleTransactions.length} transaksi</h2></div><span className="status-pill active">{filterLabel}</span></div><div className="table-scroll"><table><thead><tr><th>Tanggal</th><th>Batch</th><th>Transaksi</th><th>Kategori</th><th>Mata uang</th><th>IDR Masuk</th><th>IDR Keluar</th><th>USD Bruto</th><th>Fee</th><th>USD Keluar</th><th>Status</th><th></th></tr></thead><tbody>{visibleTransactions.map((item) => { const proofUrl = proofForTransaction(item); return <tr key={item.id}><td>{item.date}</td><td><span className="source-pill auto">{Number(item.batch) === 0 ? "1–3" : item.batch}</span></td><td><b>{item.label}</b><span>{item.paymentMethod || "Manual"}{item.note ? ` · ${item.note}` : ""}</span>{proofUrl && <a className="inline-proof-link" href={proofUrl} target="_blank" rel="noreferrer">Lihat bukti TF ↗</a>}</td><td>{item.type}</td><td><b>{item.currency}</b></td><td>{item.idrIn ? idr.format(item.idrIn) : "—"}</td><td>{item.idrOut ? idr.format(item.idrOut) : "—"}</td><td>{item.usdGross ? usd.format(item.usdGross) : "—"}</td><td>{item.fee ? usd.format(item.fee) : "—"}</td><td>{item.usdOut ? usd.format(item.usdOut) : "—"}</td><td><span className={`source-pill ${item.status === "DITAHAN" ? "manual" : "auto"}`}>{item.status}</span></td><td><button className="icon-button" onClick={() => setSelected(item)} aria-label={`Edit ${item.label}`}><Icon name="edit"/></button></td></tr>; })}</tbody></table></div>{visibleTransactions.length === 0 && <div className="empty-state">Belum ada transaksi pada kelompok ini.</div>}</section>
     {selected && <TransactionEditor transaction={selected} batches={data.batches} orders={data.orders} onClose={() => setSelected(null)} onSave={save}/>} 
     {importing && <FinanceImporter onClose={() => setImporting(false)} onImported={async (message) => { await reload(); setImporting(false); flash(message); }} flash={flash}/>} 
   </>;
+}
+
+function ReportRow({ label, value, strong = false, alert = false }: { label: string; value: string; strong?: boolean; alert?: boolean }) {
+  return <div className={`report-row ${strong ? "strong" : ""} ${alert ? "alert" : ""}`}><span>{label}</span><b>{value}</b></div>;
 }
 
 function FinanceImporter({ onClose, onImported, flash }: { onClose: () => void; onImported: (message: string) => Promise<void>; flash: (message: string) => void }) {
@@ -318,8 +460,10 @@ function FinanceImporter({ onClose, onImported, flash }: { onClose: () => void; 
 function TransactionEditor({ transaction, batches, orders, onClose, onSave }: { transaction: FinanceTransaction; batches: Batch[]; orders: Order[]; onClose: () => void; onSave: (item: FinanceTransaction) => Promise<void> }) {
   const [busy, setBusy] = useState(false);
   const [currency, setCurrency] = useState<"IDR" | "USD">(transaction.currency);
+  const reference = `${transaction.label} ${transaction.note || ""}`.trim().toLowerCase().replace(/\s+/g, " ");
+  const proofOrder = orders.find((order) => order.proofUrl && (order.id === transaction.orderId || (order.name.trim().length >= 4 && reference.includes(order.name.trim().toLowerCase().replace(/\s+/g, " ")))));
   async function submit(event: FormEvent<HTMLFormElement>) { event.preventDefault(); setBusy(true); const f = new FormData(event.currentTarget); const item: FinanceTransaction = { id: transaction.id, date: String(f.get("date")), batch: Number(f.get("batch")), label: String(f.get("label")), type: String(f.get("type")), currency, idrIn: currency === "IDR" ? Number(f.get("idrIn") || 0) : 0, idrOut: currency === "IDR" ? Number(f.get("idrOut") || 0) : 0, usdGross: currency === "USD" ? Number(f.get("usdGross") || 0) : 0, fee: currency === "USD" ? Number(f.get("fee") || 0) : 0, usdOut: currency === "USD" ? Number(f.get("usdOut") || 0) : 0, status: currency === "USD" ? String(f.get("status") || "-") : "-", paymentMethod: String(f.get("paymentMethod") || "Manual"), orderId: String(f.get("orderId") || ""), note: String(f.get("note") || "") }; await onSave(item).finally(() => setBusy(false)); }
-  return <div className="modal-backdrop" onMouseDown={onClose}><form className="drawer" onSubmit={submit} onMouseDown={(event) => event.stopPropagation()}><div className="drawer-head"><div><span className="kicker">MANUAL FINANCE</span><h2>{transaction.id.startsWith("NEW-") ? "Tambah transaksi" : "Edit transaksi"}</h2></div><button type="button" className="icon-button" onClick={onClose}><Icon name="close"/></button></div><div className="safe-edit-note"><b>Tidak terhubung ke harga Form.</b><span>Isi nominal sesuai pembayaran yang benar-benar terjadi.</span></div><div className="form-grid"><Field label="Tanggal"><input name="date" type="date" defaultValue={transaction.date} required/></Field><Field label="Kelompok batch"><select name="batch" defaultValue={String(transaction.batch)}><option value="0">Historis 1–3</option>{batches.filter((batch) => typeof batch.number === "number").map((batch) => <option key={batch.id} value={batch.number}>Batch {batch.number}</option>)}</select></Field><Field label="Mata uang"><select value={currency} onChange={(e) => setCurrency(e.target.value as "IDR" | "USD")}><option>IDR</option><option>USD</option></select></Field><Field label="Kategori"><select name="type" defaultValue={transaction.type}><option>Pendapatan</option><option>Pendapatan kaos</option><option>Ongkir masuk</option><option>Biaya Produksi</option><option>Biaya produksi</option><option>Biaya pengiriman</option><option>Operasional</option><option>Refund</option><option>Modal</option><option>Hutang Masuk</option><option>Hutang masuk</option><option>Bayar Hutang</option><option>Hutang keluar</option><option>Transfer / Konversi</option><option>Lainnya</option></select></Field><Field label="Metode"><select name="paymentMethod" defaultValue={transaction.paymentMethod || "Manual"}><option>BCA</option><option>PayPal</option><option>Tunai</option><option>Manual</option></select></Field><Field label="Nama transaksi" wide><input name="label" defaultValue={transaction.label} placeholder="Order buyer / ongkir / biaya produksi" required/></Field><Field label="Order terkait" wide hint="Opsional. Boleh dikosongkan untuk biaya umum."><select name="orderId" defaultValue={transaction.orderId || ""}><option value="">Tidak dikaitkan</option>{orders.map((order) => <option key={order.id} value={order.id}>{order.name} · {order.id}</option>)}</select></Field>{currency === "IDR" ? <><Field label="IDR masuk"><input name="idrIn" type="number" min="0" defaultValue={transaction.idrIn}/></Field><Field label="IDR keluar"><input name="idrOut" type="number" min="0" defaultValue={transaction.idrOut}/></Field></> : <><Field label="USD bruto"><input name="usdGross" type="number" min="0" step="0.01" defaultValue={transaction.usdGross}/></Field><Field label="Fee PayPal"><input name="fee" type="number" min="0" step="0.01" defaultValue={transaction.fee}/></Field><Field label="USD keluar"><input name="usdOut" type="number" min="0" step="0.01" defaultValue={transaction.usdOut}/></Field><Field label="Status PayPal"><select name="status" defaultValue={transaction.status}><option>AVAILABLE</option><option>DITAHAN</option><option>-</option></select></Field></>}<Field label="Catatan" wide><textarea name="note" defaultValue={transaction.note || ""} placeholder="Catatan opsional"/></Field></div><div className="drawer-actions"><button type="button" className="button ghost" onClick={onClose}>Batal</button><button className="button primary" disabled={busy}>{busy ? "Menyimpan…" : "Simpan transaksi"}</button></div></form></div>;
+  return <div className="modal-backdrop" onMouseDown={onClose}><form className="drawer" onSubmit={submit} onMouseDown={(event) => event.stopPropagation()}><div className="drawer-head"><div><span className="kicker">MANUAL FINANCE</span><h2>{transaction.id.startsWith("NEW-") ? "Tambah transaksi" : "Edit transaksi"}</h2></div><button type="button" className="icon-button" onClick={onClose}><Icon name="close"/></button></div><div className="safe-edit-note"><b>Tidak terhubung ke harga Form.</b><span>Isi nominal sesuai pembayaran yang benar-benar terjadi.</span></div>{proofOrder?.proofUrl && <div className="proof-card compact"><div><span className="eyebrow">BUKTI TRANSFER BUYER</span><b>{proofOrder.name}</b><small>Dicocokkan dari order Form Batch {proofOrder.batch}.</small></div><a className="button outline" href={proofOrder.proofUrl} target="_blank" rel="noreferrer"><Icon name="external"/>Lihat bukti</a></div>}<div className="form-grid"><Field label="Tanggal"><input name="date" type="date" defaultValue={transaction.date} required/></Field><Field label="Kelompok batch"><select name="batch" defaultValue={String(transaction.batch)}><option value="0">Historis 1–3</option>{batches.filter((batch) => typeof batch.number === "number").map((batch) => <option key={batch.id} value={batch.number}>Batch {batch.number}</option>)}</select></Field><Field label="Mata uang"><select value={currency} onChange={(e) => setCurrency(e.target.value as "IDR" | "USD")}><option>IDR</option><option>USD</option></select></Field><Field label="Kategori"><select name="type" defaultValue={transaction.type}><option>Pendapatan</option><option>Pendapatan kaos</option><option>Ongkir masuk</option><option>Biaya Produksi</option><option>Biaya produksi</option><option>Biaya pengiriman</option><option>Operasional</option><option>Refund</option><option>Modal</option><option>Hutang Masuk</option><option>Hutang masuk</option><option>Bayar Hutang</option><option>Hutang keluar</option><option>Transfer / Konversi</option><option>Lainnya</option></select></Field><Field label="Metode"><select name="paymentMethod" defaultValue={transaction.paymentMethod || "Manual"}><option>BCA</option><option>PayPal</option><option>Tunai</option><option>Manual</option></select></Field><Field label="Nama transaksi" wide><input name="label" defaultValue={transaction.label} placeholder="Order buyer / ongkir / biaya produksi" required/></Field><Field label="Order terkait" wide hint="Pilih order supaya bukti transfer selalu tertaut ke transaksi."><select name="orderId" defaultValue={transaction.orderId || ""}><option value="">Tidak dikaitkan</option>{orders.map((order) => <option key={order.id} value={order.id}>{order.name} · {order.id}</option>)}</select></Field>{currency === "IDR" ? <><Field label="IDR masuk"><input name="idrIn" type="number" min="0" defaultValue={transaction.idrIn}/></Field><Field label="IDR keluar"><input name="idrOut" type="number" min="0" defaultValue={transaction.idrOut}/></Field></> : <><Field label="USD bruto"><input name="usdGross" type="number" min="0" step="0.01" defaultValue={transaction.usdGross}/></Field><Field label="Fee PayPal"><input name="fee" type="number" min="0" step="0.01" defaultValue={transaction.fee}/></Field><Field label="USD keluar"><input name="usdOut" type="number" min="0" step="0.01" defaultValue={transaction.usdOut}/></Field><Field label="Status PayPal"><select name="status" defaultValue={transaction.status}><option>AVAILABLE</option><option>DITAHAN</option><option>-</option></select></Field></>}<Field label="Catatan" wide><textarea name="note" defaultValue={transaction.note || ""} placeholder="Catatan opsional"/></Field></div><div className="drawer-actions"><button type="button" className="button ghost" onClick={onClose}>Batal</button><button className="button primary" disabled={busy}>{busy ? "Menyimpan…" : "Simpan transaksi"}</button></div></form></div>;
 }
 
 function GenerateBatch({ data, setData, navigate, flash }: { data: Snapshot; setData: (data: Snapshot) => void; navigate: (view: View) => void; flash: (message: string) => void }) {

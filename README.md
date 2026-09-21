@@ -1,4 +1,4 @@
-# BQQT PO Control v2.2
+# BQQT PO Control v2.3
 
 CMS pribadi untuk mengelola preorder kaos per batch di Vercel.
 
@@ -26,6 +26,10 @@ CMS pribadi untuk mengelola preorder kaos per batch di Vercel.
 - Filter keuangan Semua, Historis 1–3, dan per batch.
 - Batch transaksi hasil import bisa dikoreksi dari dashboard.
 - Transaksi keuangan manual bisa dikoreksi dari dashboard.
+- Report keuangan lengkap: pendapatan, biaya produksi, operasional, refund, profit, modal, hutang, dan PayPal Audit.
+- Kurs USD ke IDR bisa diedit dari CMS dan disimpan di Master.
+- Bukti transfer buyer dibaca dari kolom `Upload Proof of Payment` tanpa mengubah Form Response.
+- Bukti transfer tampil di Order & Shipment serta transaksi keuangan yang tertaut/cocok dengan buyer.
 - Report saldo IDR dan USD tetap dipisah.
 - Login admin server-side untuk deployment Vercel.
 

@@ -53,6 +53,7 @@ export type Order = {
   legacyLocked: boolean;
   hasOverride?: boolean;
   labelUrl?: string;
+  proofUrl?: string;
 };
 
 export type RecapItem = {
@@ -100,6 +101,10 @@ export type FinanceSummary = {
   transactions: FinanceTransaction[];
 };
 
+export type FinanceSettings = {
+  usdIdrRate: number;
+};
+
 export type Snapshot = {
   ok: boolean;
   mode: "demo" | "live";
@@ -111,6 +116,7 @@ export type Snapshot = {
   recap: RecapItem[];
   finance: FinanceSummary;
   financeAll: FinanceSummary;
+  financeSettings: FinanceSettings;
   connection: {
     configured: boolean;
     masterIndexUrl: string;

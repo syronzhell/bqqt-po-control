@@ -27,5 +27,7 @@ da39599c18a951061a8ee2285535331b353719e68aebc6df449c5ca6447f0145  Keuangan_Perso
 - Sheet keuangan lama hanya dibaca saat admin menekan Preview/Import; sumber tidak pernah ditulis.
 - Import memakai ID baris stabil sehingga baris yang sama tidak digandakan.
 - Semua transaksi keuangan dibuat manual di `CMS_FINANCE`.
+- Kurs laporan disimpan di `CMS_SETTINGS`, bukan di Sheet keuangan lama.
+- Bukti transfer hanya dibaca dari kolom `Upload Proof of Payment`; file Drive dan Form Response tidak diubah.
 - Status Form lama tidak diubah otomatis.
 - Aktivasi dan penutupan otomatis hanya berlaku untuk Form baru hasil generate CMS.

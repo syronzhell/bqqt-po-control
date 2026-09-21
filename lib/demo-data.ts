@@ -31,7 +31,7 @@ export const demoSnapshot = {
     },
   ],
   orders: [
-    { id: "LEGACY-B4-F-2", batch: 4, source: "FORM", row: 2, name: "Buyer WW 01", email: "buyer01@example.com", country: "Sweden", article: "Bqqt 022 — Coldworld 3 White", size: "XXL", qty: 1, shipping: "checked", note: "Data demo dianonimkan", legacyLocked: true, items: [{ article: "Bqqt 022 — Coldworld 3 White", size: "XXL", qty: 1 }] },
+    { id: "LEGACY-B4-F-2", batch: 4, source: "FORM", row: 2, name: "Buyer WW 01", email: "buyer01@example.com", country: "Sweden", article: "Bqqt 022 — Coldworld 3 White", size: "XXL", qty: 1, shipping: "checked", note: "Data demo dianonimkan", legacyLocked: true, proofUrl: "https://drive.google.com/open?id=demo-proof", items: [{ article: "Bqqt 022 — Coldworld 3 White", size: "XXL", qty: 1 }] },
     { id: "LEGACY-B4-F-3", batch: 4, source: "FORM", row: 3, name: "Buyer WW 02", email: "buyer02@example.com", country: "USA", article: "Bqqt 021 — Hoodie Coldworld 3", size: "XL", qty: 1, shipping: "checked", note: "Koreksi disimpan di Master", legacyLocked: true, hasOverride: true, items: [{ article: "Bqqt 021 — Hoodie Coldworld 3", size: "XL", qty: 1 }] },
     { id: "LEGACY-B4-F-4", batch: 4, source: "FORM", row: 4, name: "Buyer ID 01", email: "buyer03@example.com", country: "Indonesia", article: "Bqqt 023 — Free Spirit Orange", size: "L", qty: 1, shipping: "pending", note: "Data demo dianonimkan", legacyLocked: true, items: [{ article: "Bqqt 023 — Free Spirit Orange", size: "L", qty: 1 }] },
     { id: "ORD-4-demo", batch: 4, source: "MANUAL", name: "Manual Order 01", email: "manual01@example.com", country: "USA", article: "Planet Mental Lockin Out, Coldworld 3 White", size: "M, XL", qty: 3, shipping: "pending", note: "Data demo dianonimkan", legacyLocked: false, items: [{ article: "Planet Mental Lockin Out", size: "M", qty: 1 }, { article: "Coldworld 3 White", size: "XL", qty: 2 }] },
@@ -84,6 +84,9 @@ export const demoSnapshot = {
       { id: "F-104", date: "2026-09-19", batch: 4, label: "Ongkir WW", type: "Biaya pengiriman", currency: "USD", idrIn: 0, idrOut: 0, usdGross: 0, fee: 0, usdOut: 40, status: "-", paymentMethod: "PayPal" },
       { id: "F-110", date: "2026-09-20", batch: 4, label: "Order Indonesia", type: "Pendapatan kaos", currency: "IDR", idrIn: 160000, idrOut: 0, usdGross: 0, fee: 0, usdOut: 0, status: "-", paymentMethod: "BCA" },
     ],
+  },
+  financeSettings: {
+    usdIdrRate: 17000,
   },
   connection: {
     configured: false,

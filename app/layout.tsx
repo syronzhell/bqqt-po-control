@@ -2,8 +2,8 @@ import type { Metadata } from "next";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "BQQT PO Control v2.2",
-  description: "CMS preorder Batch 4 hybrid dengan import ledger lama dan keuangan manual BQQT.",
+  title: "BQQT PO Control v2.3",
+  description: "CMS preorder BQQT dengan finance report lengkap dan bukti transfer buyer.",
   icons: { icon: "/favicon.svg", shortcut: "/favicon.svg" },
 };
 

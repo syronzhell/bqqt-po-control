@@ -1,4 +1,4 @@
-# Cara Pasang BQQT PO Control v2.2
+# Cara Pasang BQQT PO Control v2.3
 
 Panduan ini dibuat pelan-pelan. Jangan loncat langkah.
 
@@ -17,18 +17,28 @@ Yang perlu disiapkan:
 1. Akun Google yang bisa membuka Form dan Sheet Batch 4.
 2. Akun GitHub.
 3. Akun Vercel.
-4. ZIP `BQQT_PO_CONTROL_VERCEL_v2.2_FINANCE_IMPORT.zip`.
+4. ZIP `BQQT_PO_CONTROL_VERCEL_v2.3_FINANCE_REPORT.zip`.
 
-## Jika v2.1 sudah telanjur dipasang
+## Jika v2.2 sudah terpasang
 
-1. Ganti isi repository GitHub dengan isi ZIP v2.2.
-2. Di project Apps Script CMS, ganti `Code.gs` dengan versi v2.2.
-3. Klik **Deploy → Manage deployments**.
-4. Klik ikon pensil pada deployment Web App.
-5. Pada **Version**, pilih **New version**.
-6. Klik **Deploy**.
-7. URL `/exec` dan seluruh Environment Variables Vercel tetap sama.
-8. Tunggu Vercel selesai melakukan deployment baru.
+1. Extract ZIP v2.3.
+2. Upload seluruh isi folder hasil extract ke repository GitHub yang sama.
+3. GitHub otomatis menandai file lama sebagai **changed**. Tidak ada tombol izin replace khusus.
+4. Klik **Commit changes** dan tunggu Vercel selesai deploy.
+5. Di project Apps Script `BQQT PO CMS BRIDGE`, ganti seluruh isi `Code.gs` dengan versi v2.3.
+6. Klik Save.
+7. Klik **Deploy → Manage deployments**.
+8. Klik ikon pensil pada deployment Web App.
+9. Pada **Version**, pilih **New version**.
+10. Klik **Deploy**.
+11. URL `/exec`, data yang sudah diimpor, dan Environment Variables Vercel tetap sama.
+12. Login CMS lalu klik **Sync**.
+
+Jangan menekan Import Keuangan lagi. Data lama yang sudah masuk tetap dipakai.
+
+## Jika memasang dari nol
+
+Ikuti semua bagian panduan mulai dari **BAGIAN 1**. Langkah update di atas hanya untuk pengguna v2.2.
 
 ---
 
@@ -93,7 +103,7 @@ Jangan mengedit Apps Script shipping yang sudah fix.
 2. Klik **New deployment**.
 3. Klik ikon roda gigi kecil.
 4. Pilih **Web app**.
-5. Description: `BQQT PO CMS v2.2`.
+5. Description: `BQQT PO CMS v2.3`.
 6. Execute as: **Me**.
 7. Who has access: **Anyone**.
 8. Klik **Deploy**.
@@ -188,6 +198,7 @@ Master akan memiliki tab:
 - `CMS_ORDER_ITEMS`
 - `CMS_ORDER_OVERRIDES`
 - `CMS_FINANCE`
+- `CMS_SETTINGS`
 - `CMS_SOURCES`
 
 Waktu tombol aktivasi ditekan menjadi waktu mulai CMS.
@@ -205,6 +216,7 @@ Lakukan tes ini. Jangan membuat order palsu dulu.
 5. Cocokkan jumlah item dengan recap lama.
 6. Klik beberapa order dan periksa artikel serta size.
 7. Bila ada link label lama, klik **Buka** dan pastikan label benar.
+8. Di kolom **Bukti TF**, klik **Lihat** dan pastikan file upload buyer terbuka.
 
 Kalau total berbeda, jangan lanjut input. Periksa link Sheet yang dimasukkan.
 
@@ -316,8 +328,21 @@ Dashboard menghitung:
 - Saldo IDR = IDR masuk dikurangi IDR keluar.
 - USD neto = USD bruto dikurangi fee PayPal.
 - Saldo USD = USD neto dikurangi USD keluar.
+- Total pendapatan estimasi = Pendapatan IDR + Pendapatan USD neto × kurs.
+- Profit bersih estimasi = Total pendapatan estimasi − biaya produksi − operasional − refund.
+- Modal dan hutang dihitung terpisah dari pendapatan.
 
-IDR dan USD tidak dijumlahkan karena kursnya berbeda.
+Kurs awal adalah `17000`. Ubah di kotak **Kurs USD → IDR**, lalu klik **Simpan kurs**. Kurs disimpan di tab `CMS_SETTINGS`.
+
+## 9.6 Melihat bukti transfer buyer
+
+1. Buka **Order & Shipment**.
+2. Cari buyer.
+3. Klik **Lihat** pada kolom **Bukti TF**, atau buka ikon pensil lalu klik **Lihat bukti TF**.
+4. Di menu **Keuangan**, bukti juga tampil pada transaksi yang ditautkan ke order atau yang nama buyernya cocok.
+5. Untuk transaksi manual baru, pilih buyer pada kolom **Order terkait** agar tautannya pasti benar.
+
+CMS hanya membaca link dari kolom `Upload Proof of Payment`. File asli tetap berada di Google Drive/Form Response.
 
 ---
 

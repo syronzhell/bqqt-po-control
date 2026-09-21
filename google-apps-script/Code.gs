@@ -1,5 +1,5 @@
 /**
- * BQQT PO CONTROL v2.2 — safe hybrid bridge for Vercel CMS.
+ * BQQT PO CONTROL v2.3 — safe hybrid bridge for Vercel CMS.
  *
  * SAFETY CONTRACT
  * - V1 and Batch 4 are READ ONLY.
@@ -25,11 +25,12 @@ var TABLES = {
   ITEMS: { name: "CMS_ORDER_ITEMS", headers: ["Item ID", "Order ID", "Batch No", "Article", "Size", "Qty", "Price IDR", "Price USD"] },
   OVERRIDES: { name: "CMS_ORDER_OVERRIDES", headers: ["Legacy Order ID", "Batch No", "Name", "Email", "Phone", "Country", "Address", "Note", "Shipping Status", "Items JSON", "Updated At"] },
   FINANCE: { name: "CMS_FINANCE", headers: ["Transaction ID", "Date", "Batch No", "Label", "Category", "Currency", "IDR In", "IDR Out", "USD Gross", "PayPal Fee", "USD Out", "USD Net", "PayPal Status", "Payment Method", "Order ID", "Note", "Created At"] },
+  SETTINGS: { name: "CMS_SETTINGS", headers: ["Key", "Value", "Updated At"] },
   SOURCES: { name: "CMS_SOURCES", headers: ["Source", "File URL", "Access", "Purpose", "Registered At"] }
 };
 
 function doGet() {
-  return json_({ ok: true, service: "BQQT PO CONTROL v2.2", status: "ready", safety: "legacy-read-only" });
+  return json_({ ok: true, service: "BQQT PO CONTROL v2.3", status: "ready", safety: "legacy-read-only" });
 }
 
 function doPost(e) {
@@ -45,6 +46,7 @@ function doPost(e) {
       case "saveManualOrder": result = saveManualOrder_(payload.order || {}); break;
       case "updateOrder": result = updateOrder_(payload.order || {}); break;
       case "saveFinance": result = saveFinance_(payload.transaction || {}); break;
+      case "saveFinanceSettings": result = saveFinanceSettings_(payload); break;
       case "previewFinanceImport": result = previewFinanceImport_(payload); break;
       case "importLegacyFinance": result = importLegacyFinance_(payload); break;
       case "setBatchStatus": result = setBatchStatus_(payload); break;
@@ -134,6 +136,7 @@ function snapshot_() {
     batches: batches, orders: orders, products: products, recap: recap,
     finance: readFinance_(master, active),
     financeAll: readFinance_(master, "ALL"),
+    financeSettings: readFinanceSettings_(master),
     connection: { configured: true, masterIndexUrl: master.getUrl(), message: "Batch 4 hybrid aktif. Keuangan diisi manual di CMS.", legacyReadOnly: true, cutoverAt: props.getProperty(CFG.CUTOVER_AT) || "" }
   };
 }
@@ -144,6 +147,7 @@ function emptySnapshot_() {
     batches: [], orders: [], products: [], recap: [],
     finance: { batch: 4, idrIncome: 0, idrExpense: 0, idrBalance: 0, usdGross: 0, paypalFee: 0, usdOut: 0, usdNet: 0, usdBalance: 0, usdHeld: 0, usdAvailable: 0, transactions: [] },
     financeAll: { batch: "ALL", idrIncome: 0, idrExpense: 0, idrBalance: 0, usdGross: 0, paypalFee: 0, usdOut: 0, usdNet: 0, usdBalance: 0, usdHeld: 0, usdAvailable: 0, transactions: [] },
+    financeSettings: { usdIdrRate: 17000 },
     connection: { configured: false, masterIndexUrl: "", message: "Sumber Google belum didaftarkan.", legacyReadOnly: true, cutoverAt: "" }
   };
 }
@@ -277,6 +281,29 @@ function saveFinance_(transaction) {
   ];
   upsertRowById_(master.getSheetByName(TABLES.FINANCE.name), id, row);
   return { ok: true, message: "Transaksi manual " + (batchNo === 0 ? "Historis 1–3" : "Batch " + batchNo) + " tersimpan.", transactionId: id };
+}
+
+function saveFinanceSettings_(payload) {
+  var master = ensureMaster_();
+  var rate = Number(payload.usdIdrRate || 0);
+  if (!isFinite(rate) || rate < 1000 || rate > 100000) throw new Error("Kurs USD ke IDR tidak valid.");
+  upsertRowById_(master.getSheetByName(TABLES.SETTINGS.name), "USD_IDR_RATE", ["USD_IDR_RATE", rate, new Date()]);
+  return { ok: true, message: "Kurs disimpan: Rp" + formatInteger_(rate) + " / USD.", financeSettings: { usdIdrRate: rate } };
+}
+
+function readFinanceSettings_(master) {
+  var sheet = master.getSheetByName(TABLES.SETTINGS.name);
+  var values = sheet.getDataRange().getDisplayValues();
+  var rate = 17000;
+  var found = false;
+  for (var r = 1; r < values.length; r++) {
+    if (String(values[r][0]) !== "USD_IDR_RATE") continue;
+    rate = numberFromDisplay_(values[r][1]) || 17000;
+    found = true;
+    break;
+  }
+  if (!found) upsertRowById_(sheet, "USD_IDR_RATE", ["USD_IDR_RATE", rate, new Date()]);
+  return { usdIdrRate: rate };
 }
 
 function previewFinanceImport_(payload) {
@@ -494,7 +521,28 @@ function readMasterOrders_(master, batchNo) {
     if (Number(orderValues[r][1]) !== Number(batchNo)) continue;
     out.push(orderFromParts_(orderValues[r], itemsByOrder[orderValues[r][0]] || []));
   }
-  return out;
+  return attachMasterProofLinks_(master, out);
+}
+
+function attachMasterProofLinks_(master, orders) {
+  var cache = {};
+  for (var i = 0; i < orders.length; i++) {
+    if (orders[i].source !== "FORM") continue;
+    var match = String(orders[i].sourceKey || "").match(/^FORM:[^:]+:(.+):(\d+)$/);
+    if (!match) continue;
+    var tabName = match[1];
+    var rowNo = Number(match[2]);
+    if (!cache[tabName]) {
+      var sheet = master.getSheetByName(tabName);
+      if (!sheet || sheet.getLastRow() < 2) { cache[tabName] = null; continue; }
+      var values = sheet.getDataRange().getDisplayValues();
+      cache[tabName] = { values: values, headers: headerMapFromRow_(values[0]) };
+    }
+    var source = cache[tabName];
+    if (!source || rowNo < 2 || rowNo > source.values.length) continue;
+    orders[i].proofUrl = firstUrl_(valueByHeaders_(source.values[rowNo - 1], source.headers, ["upload proof of payment", "proof of payment", "upload bukti pembayaran", "bukti pembayaran"]));
+  }
+  return orders;
 }
 
 function orderFromParts_(row, items) {
@@ -576,7 +624,8 @@ function readLegacyOrders_(sheetId, batchNo) {
       orders.push(legacyOrder_("LEGACY-B" + batchNo + "-F-" + (r + 1), batchNo, "FORM", r + 1, {
         name: name, email: valueByHeaders_(rows[r], map, ["email"]), phone: valueByHeaders_(rows[r], map, ["whatsapp / phone number"]),
         country: valueByHeaders_(rows[r], map, ["country"]), address: valueByHeaders_(rows[r], map, ["full shipping address"]),
-        note: valueByHeaders_(rows[r], map, ["notes with ig usermane", "notes with ig username"]), items: items
+        note: valueByHeaders_(rows[r], map, ["notes with ig usermane", "notes with ig username"]),
+        proofUrl: firstUrl_(valueByHeaders_(rows[r], map, ["upload proof of payment", "proof of payment", "upload bukti pembayaran", "bukti pembayaran"])), items: items
       }));
     }
   }
@@ -615,7 +664,8 @@ function legacyOrder_(id, batchNo, source, row, data) {
     id: id, batch: batchNo, source: source, row: row, sourceKey: id, createdAt: "", name: data.name || "", email: data.email || "",
     phone: data.phone || "", country: data.country || "", address: data.address || "", note: data.note || "", shipping: "pending",
     legacyLocked: true, items: data.items || [], article: (data.items || []).map(function (item) { return item.article; }).join(", "),
-    size: (data.items || []).map(function (item) { return item.size; }).join(", "), qty: sumItemQty_(data.items || []), labelUrl: data.labelUrl || "", hasOverride: false
+    size: (data.items || []).map(function (item) { return item.size; }).join(", "), qty: sumItemQty_(data.items || []),
+    labelUrl: data.labelUrl || "", proofUrl: data.proofUrl || "", hasOverride: false
   };
 }
 
@@ -772,6 +822,7 @@ function headerMapFromRow_(row) { var map = {}; for (var i = 0; i < row.length; 
 function normalizeHeader_(value) { return String(value || "").trim().toLowerCase().replace(/\s+/g, " "); }
 function buyerKey_(name, email) { return normalizeHeader_(name) + "|" + normalizeHeader_(email); }
 function richTextLink_(richText, fallback) { var link = richText && richText.getLinkUrl ? richText.getLinkUrl() : ""; var value = String(fallback || ""); return link || (/^https?:\/\//i.test(value) ? value : ""); }
+function firstUrl_(value) { var match = String(value || "").match(/https?:\/\/[^\s,]+/i); return match ? match[0] : ""; }
 function valueByHeaders_(row, map, names) { for (var i = 0; i < names.length; i++) { var key = normalizeHeader_(names[i]); if (map[key] !== undefined) return row[map[key]] || ""; } return ""; }
 function splitArticles_(value) { var text = String(value || "").replace(/\s+(?:dan|and)\s+/gi, "\n"); var parts = text.split(/\s*(?:,|;|\n)\s*/); var out = []; for (var i = 0; i < parts.length; i++) if (parts[i].trim()) out.push(parts[i].trim()); return out.length ? out : ["Manual item"]; }
 function splitCsv_(value) { var parts = String(value || "").split(","); var out = []; for (var i = 0; i < parts.length; i++) if (parts[i].trim()) out.push(parts[i].trim()); return out; }
