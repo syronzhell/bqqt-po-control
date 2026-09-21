@@ -1,4 +1,4 @@
-# Cara Pasang BQQT PO Control v2.1
+# Cara Pasang BQQT PO Control v2.2
 
 Panduan ini dibuat pelan-pelan. Jangan loncat langkah.
 
@@ -10,14 +10,25 @@ Sistem lama tetap aman:
 - Respons tetap masuk ke `Form responses 1`.
 - Tab `Shipment`, formula, recap, dan Apps Script shipping lama tidak diubah.
 - CMS membuat Google Sheet baru bernama `BQQT PO Master`.
-- Keuangan tidak diambil dari Google Form. Semua transaksi diisi manual lewat CMS.
+- Keuangan tidak diambil dari Google Form. Ledger lama dapat diimpor sekali, lalu transaksi baru diisi manual lewat CMS.
 
 Yang perlu disiapkan:
 
 1. Akun Google yang bisa membuka Form dan Sheet Batch 4.
 2. Akun GitHub.
 3. Akun Vercel.
-4. ZIP `BQQT_PO_CONTROL_VERCEL_v2.1_HYBRID.zip`.
+4. ZIP `BQQT_PO_CONTROL_VERCEL_v2.2_FINANCE_IMPORT.zip`.
+
+## Jika v2.1 sudah telanjur dipasang
+
+1. Ganti isi repository GitHub dengan isi ZIP v2.2.
+2. Di project Apps Script CMS, ganti `Code.gs` dengan versi v2.2.
+3. Klik **Deploy → Manage deployments**.
+4. Klik ikon pensil pada deployment Web App.
+5. Pada **Version**, pilih **New version**.
+6. Klik **Deploy**.
+7. URL `/exec` dan seluruh Environment Variables Vercel tetap sama.
+8. Tunggu Vercel selesai melakukan deployment baru.
 
 ---
 
@@ -82,7 +93,7 @@ Jangan mengedit Apps Script shipping yang sudah fix.
 2. Klik **New deployment**.
 3. Klik ikon roda gigi kecil.
 4. Pilih **Web app**.
-5. Description: `BQQT PO CMS v2.1`.
+5. Description: `BQQT PO CMS v2.2`.
 6. Execute as: **Me**.
 7. Who has access: **Anyone**.
 8. Klik **Deploy**.
@@ -153,12 +164,10 @@ Tambahkan lima variabel:
 Siapkan tiga link Google asli:
 
 1. Link Sheet V1 Batch 1–3. Ini opsional.
-2. Link Form Batch 4.
+2. Link editor Form Batch 4 dari address bar saat Form sedang diedit. Formatnya `https://docs.google.com/forms/d/.../edit`.
 3. Link Sheet V2 Batch 4.
 
-Form Batch 4:
-
-`https://forms.gle/HtP98TRRUCNqkmU7A`
+Jangan gunakan link publik `forms.gle` pada Pengaturan CMS.
 
 Langkahnya:
 
@@ -240,13 +249,33 @@ Catatan: label lama yang sudah dibuat tidak otomatis berubah. Jika alamat label 
 
 ---
 
-# BAGIAN 9 — Keuangan manual Batch 4
+# BAGIAN 9 — Import keuangan lama dan input manual
 
 Tidak ada transaksi otomatis dari Google Form.
 
-## 9.1 Masukkan transaksi yang sudah terjadi
+## 9.1 Import seluruh ledger lama mulai transaksi No. 1
 
-Karena Batch 4 baru berjalan, masukkan ulang transaksi Batch 4 yang ingin masuk report:
+1. Pastikan Sheet Keuangan lama sudah berupa Google Sheet dan memiliki tab `Transaksi`.
+2. Buka menu **Keuangan** di CMS.
+3. Klik **Import sheet lama**.
+4. Tempel link Google Sheet Keuangan lama.
+5. Klik **Preview transaksi**.
+6. Pastikan jumlah transaksi dan rentang tanggalnya masuk akal.
+7. Klik **Import semua transaksi**.
+
+Aturan import:
+
+- Semua baris dari transaksi No. 1 sampai baris terakhir disalin.
+- Transaksi dengan nama yang mengandung `PO 4` otomatis masuk Batch 4.
+- Transaksi lain masuk kelompok `Historis 1–3`.
+- Semua transaksi bisa dilihat dari filter `Semua`.
+- Batch transaksi dapat diperbaiki melalui ikon pensil.
+- Menekan import lagi tidak membuat data dobel. Baris yang sudah pernah masuk dilewati.
+- Sheet lama hanya dibaca dan tidak diubah.
+
+## 9.2 Masukkan transaksi baru
+
+Setelah import selesai, transaksi baru berikutnya dimasukkan manual:
 
 1. Buka **Keuangan**.
 2. Klik **Tambah transaksi**.
@@ -261,14 +290,14 @@ Karena Batch 4 baru berjalan, masukkan ulang transaksi Batch 4 yang ingin masuk 
 
 Kalau nominal salah, klik ikon pensil di baris transaksi, perbaiki angkanya, lalu simpan lagi. CMS memperbarui baris yang sama dan menghitung ulang saldo.
 
-## 9.2 Contoh transaksi IDR
+## 9.3 Contoh transaksi IDR
 
 - Mata uang: `IDR`
 - Kategori: `Pendapatan kaos`
 - IDR masuk: `160000`
 - Metode: `BCA`
 
-## 9.3 Contoh transaksi PayPal
+## 9.4 Contoh transaksi PayPal
 
 - Mata uang: `USD`
 - USD bruto: `40`
@@ -276,7 +305,7 @@ Kalau nominal salah, klik ikon pensil di baris transaksi, perbaiki angkanya, lal
 - Status: `AVAILABLE` atau `DITAHAN`
 - Metode: `PayPal`
 
-## 9.4 Contoh biaya pengiriman USD
+## 9.5 Contoh biaya pengiriman USD
 
 - Mata uang: `USD`
 - Kategori: `Biaya pengiriman`

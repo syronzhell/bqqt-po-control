@@ -1,5 +1,5 @@
 /**
- * BQQT PO CONTROL v2.1 — safe hybrid bridge for Vercel CMS.
+ * BQQT PO CONTROL v2.2 — safe hybrid bridge for Vercel CMS.
  *
  * SAFETY CONTRACT
  * - V1 and Batch 4 are READ ONLY.
@@ -29,7 +29,7 @@ var TABLES = {
 };
 
 function doGet() {
-  return json_({ ok: true, service: "BQQT PO CONTROL v2.1", status: "ready", safety: "legacy-read-only" });
+  return json_({ ok: true, service: "BQQT PO CONTROL v2.2", status: "ready", safety: "legacy-read-only" });
 }
 
 function doPost(e) {
@@ -45,6 +45,8 @@ function doPost(e) {
       case "saveManualOrder": result = saveManualOrder_(payload.order || {}); break;
       case "updateOrder": result = updateOrder_(payload.order || {}); break;
       case "saveFinance": result = saveFinance_(payload.transaction || {}); break;
+      case "previewFinanceImport": result = previewFinanceImport_(payload); break;
+      case "importLegacyFinance": result = importLegacyFinance_(payload); break;
       case "setBatchStatus": result = setBatchStatus_(payload); break;
       default: throw new Error("Action tidak dikenal: " + input.action);
     }
@@ -66,7 +68,7 @@ function json_(value) {
 }
 
 function registerSources_(payload) {
-  var b4FormId = resolveFileId_(payload.batch4FormUrl);
+  var b4FormId = resolveEditableFormId_(payload.batch4FormUrl);
   var b4SheetId = resolveFileId_(payload.batch4SheetUrl);
   var v1Id = payload.v1SheetUrl ? resolveFileId_(payload.v1SheetUrl) : "";
   if (!b4FormId || !b4SheetId) throw new Error("Form Batch 4 dan Sheet V2 wajib diisi.");
@@ -131,6 +133,7 @@ function snapshot_() {
     ok: true, mode: "live", generatedAt: new Date().toISOString(), activeBatch: active,
     batches: batches, orders: orders, products: products, recap: recap,
     finance: readFinance_(master, active),
+    financeAll: readFinance_(master, "ALL"),
     connection: { configured: true, masterIndexUrl: master.getUrl(), message: "Batch 4 hybrid aktif. Keuangan diisi manual di CMS.", legacyReadOnly: true, cutoverAt: props.getProperty(CFG.CUTOVER_AT) || "" }
   };
 }
@@ -139,7 +142,8 @@ function emptySnapshot_() {
   return {
     ok: true, mode: "live", generatedAt: new Date().toISOString(), activeBatch: 4,
     batches: [], orders: [], products: [], recap: [],
-    finance: { batch: 4, idrIncome: 0, idrExpense: 0, idrBalance: 0, usdGross: 0, paypalFee: 0, usdOut: 0, usdNet: 0, usdBalance: 0, transactions: [] },
+    finance: { batch: 4, idrIncome: 0, idrExpense: 0, idrBalance: 0, usdGross: 0, paypalFee: 0, usdOut: 0, usdNet: 0, usdBalance: 0, usdHeld: 0, usdAvailable: 0, transactions: [] },
+    financeAll: { batch: "ALL", idrIncome: 0, idrExpense: 0, idrBalance: 0, usdGross: 0, paypalFee: 0, usdOut: 0, usdNet: 0, usdBalance: 0, usdHeld: 0, usdAvailable: 0, transactions: [] },
     connection: { configured: false, masterIndexUrl: "", message: "Sumber Google belum didaftarkan.", legacyReadOnly: true, cutoverAt: "" }
   };
 }
@@ -251,7 +255,7 @@ function applyOrderOverrides_(master, orders) {
 
 function saveFinance_(transaction) {
   var master = ensureMaster_();
-  var batchNo = Number(transaction.batch || 4);
+  var batchNo = String(transaction.batch) === "0" ? 0 : Number(transaction.batch || 4);
   var id = String(transaction.id || "");
   if (!id || id.indexOf("NEW-") === 0) id = "FIN-" + batchNo + "-" + Utilities.getUuid();
   var gross = Number(transaction.usdGross || 0);
@@ -272,7 +276,110 @@ function saveFinance_(transaction) {
     String(transaction.orderId || ""), String(transaction.note || ""), new Date()
   ];
   upsertRowById_(master.getSheetByName(TABLES.FINANCE.name), id, row);
-  return { ok: true, message: "Transaksi manual Batch " + batchNo + " tersimpan.", transactionId: id };
+  return { ok: true, message: "Transaksi manual " + (batchNo === 0 ? "Historis 1–3" : "Batch " + batchNo) + " tersimpan.", transactionId: id };
+}
+
+function previewFinanceImport_(payload) {
+  var parsed = readLegacyFinanceImport_(payload.financeSheetUrl);
+  return {
+    ok: true,
+    sourceName: parsed.sourceName,
+    totalRows: parsed.rows.length,
+    historyRows: parsed.rows.filter(function (row) { return row.batch === 0; }).length,
+    batch4Rows: parsed.rows.filter(function (row) { return row.batch === 4; }).length,
+    totals: summarizeImportRows_(parsed.rows),
+    firstDate: parsed.rows.length ? parsed.rows[0].date : "",
+    lastDate: parsed.rows.length ? parsed.rows[parsed.rows.length - 1].date : ""
+  };
+}
+
+function importLegacyFinance_(payload) {
+  var parsed = readLegacyFinanceImport_(payload.financeSheetUrl);
+  var sheet = ensureMaster_().getSheetByName(TABLES.FINANCE.name);
+  var existingValues = sheet.getDataRange().getDisplayValues();
+  var existing = {};
+  for (var e = 1; e < existingValues.length; e++) if (existingValues[e][0]) existing[existingValues[e][0]] = true;
+  var added = 0;
+  var skipped = 0;
+  var output = [];
+  for (var i = 0; i < parsed.rows.length; i++) {
+    var item = parsed.rows[i];
+    if (existing[item.id]) { skipped += 1; continue; }
+    output.push([
+      item.id, new Date(item.date + "T00:00:00"), item.batch, item.label, item.type, item.currency,
+      item.idrIn, item.idrOut, item.usdGross, item.fee, item.usdOut, item.usdGross - item.fee,
+      item.status, item.paymentMethod, "", item.note, new Date()
+    ]);
+    existing[item.id] = true;
+    added += 1;
+  }
+  if (output.length) sheet.getRange(sheet.getLastRow() + 1, 1, output.length, TABLES.FINANCE.headers.length).setValues(output);
+  return {
+    ok: true,
+    message: added + " transaksi lama diimpor. " + skipped + " baris sudah pernah masuk dan dilewati.",
+    imported: added,
+    skipped: skipped,
+    totalSourceRows: parsed.rows.length
+  };
+}
+
+function readLegacyFinanceImport_(url) {
+  var sourceId = resolveFileId_(url);
+  if (!sourceId) throw new Error("Link Sheet Keuangan lama wajib diisi.");
+  var book = SpreadsheetApp.openById(sourceId);
+  var sheet = book.getSheetByName("Transaksi");
+  if (!sheet) throw new Error("Tab Transaksi tidak ditemukan di Sheet Keuangan lama.");
+  var values = sheet.getDataRange().getDisplayValues();
+  var rawValues = sheet.getDataRange().getValues();
+  if (!values.length) throw new Error("Tab Transaksi kosong.");
+  var headers = headerMapFromRow_(values[0]);
+  var required = ["tanggal", "transaksi", "jenis"];
+  for (var h = 0; h < required.length; h++) if (headers[required[h]] === undefined) throw new Error("Kolom " + required[h] + " tidak ditemukan di tab Transaksi.");
+  var token = sourceId.slice(-10);
+  var rows = [];
+  for (var r = 1; r < values.length; r++) {
+    var dateText = valueByHeaders_(values[r], headers, ["tanggal"]);
+    var label = valueByHeaders_(values[r], headers, ["transaksi"]);
+    if (!dateText || !label) continue;
+    var rawDate = rawValues[r][headers["tanggal"]];
+    var normalizedDate = rawDate instanceof Date ? Utilities.formatDate(rawDate, Session.getScriptTimeZone(), "yyyy-MM-dd") : importDate_(dateText);
+    if (!normalizedDate) continue;
+    var usdGross = numberFromDisplay_(valueByHeaders_(values[r], headers, ["usd bruto"]));
+    var fee = numberFromDisplay_(valueByHeaders_(values[r], headers, ["fee paypal"]));
+    var usdOut = numberFromDisplay_(valueByHeaders_(values[r], headers, ["usd keluar"]));
+    var source = valueByHeaders_(values[r], headers, ["sumber"]);
+    rows.push({
+      id: "FIN-IMPORT-" + token + "-R" + (r + 1),
+      date: normalizedDate,
+      batch: /\bPO\s*[-_ ]?4\b/i.test(label) ? 4 : 0,
+      label: label,
+      type: valueByHeaders_(values[r], headers, ["jenis"]) || "Lainnya",
+      currency: usdGross || fee || usdOut ? "USD" : "IDR",
+      idrIn: numberFromDisplay_(valueByHeaders_(values[r], headers, ["idr masuk"])),
+      idrOut: numberFromDisplay_(valueByHeaders_(values[r], headers, ["idr keluar"])),
+      usdGross: usdGross,
+      fee: fee,
+      usdOut: usdOut,
+      status: valueByHeaders_(values[r], headers, ["status paypal"]) || "-",
+      paymentMethod: source || "Manual",
+      note: valueByHeaders_(values[r], headers, ["keterangan"])
+    });
+  }
+  if (!rows.length) throw new Error("Tidak ada transaksi yang bisa diimpor.");
+  rows.sort(function (a, b) { return String(a.date).localeCompare(String(b.date)); });
+  return { sourceName: book.getName(), rows: rows };
+}
+
+function summarizeImportRows_(rows) {
+  var totals = { idrIn: 0, idrOut: 0, usdGross: 0, fee: 0, usdOut: 0 };
+  for (var i = 0; i < rows.length; i++) {
+    totals.idrIn += rows[i].idrIn;
+    totals.idrOut += rows[i].idrOut;
+    totals.usdGross += rows[i].usdGross;
+    totals.fee += rows[i].fee;
+    totals.usdOut += rows[i].usdOut;
+  }
+  return totals;
 }
 
 function setBatchStatus_(payload) {
@@ -519,28 +626,32 @@ function readLegacyHistoryStats_(sheetId) {
 
 function readFinance_(master, batchNo) {
   var transactions = readMasterFinance_(master, batchNo);
-  var totals = { idrIncome: 0, idrExpense: 0, idrBalance: 0, usdGross: 0, paypalFee: 0, usdOut: 0, usdNet: 0, usdBalance: 0 };
+  var totals = { idrIncome: 0, idrExpense: 0, idrBalance: 0, usdGross: 0, paypalFee: 0, usdOut: 0, usdNet: 0, usdBalance: 0, usdHeld: 0, usdAvailable: 0 };
   for (var i = 0; i < transactions.length; i++) {
     totals.idrIncome += Number(transactions[i].idrIn || 0);
     totals.idrExpense += Number(transactions[i].idrOut || 0);
     totals.usdGross += Number(transactions[i].usdGross || 0);
     totals.paypalFee += Number(transactions[i].fee || 0);
     totals.usdOut += Number(transactions[i].usdOut || 0);
+    if (transactions[i].status === "DITAHAN") totals.usdHeld += Number(transactions[i].usdGross || 0) - Number(transactions[i].fee || 0);
   }
   totals.idrBalance = totals.idrIncome - totals.idrExpense;
   totals.usdNet = totals.usdGross - totals.paypalFee;
   totals.usdBalance = totals.usdNet - totals.usdOut;
+  totals.usdAvailable = totals.usdBalance - totals.usdHeld;
   transactions.sort(function (a, b) { return String(b.date).localeCompare(String(a.date)); });
-  return { batch: Number(batchNo), idrIncome: totals.idrIncome, idrExpense: totals.idrExpense, idrBalance: totals.idrBalance, usdGross: totals.usdGross, paypalFee: totals.paypalFee, usdOut: totals.usdOut, usdNet: totals.usdNet, usdBalance: totals.usdBalance, transactions: transactions };
+  return { batch: String(batchNo) === "ALL" ? "ALL" : Number(batchNo), idrIncome: totals.idrIncome, idrExpense: totals.idrExpense, idrBalance: totals.idrBalance, usdGross: totals.usdGross, paypalFee: totals.paypalFee, usdOut: totals.usdOut, usdNet: totals.usdNet, usdBalance: totals.usdBalance, usdHeld: totals.usdHeld, usdAvailable: totals.usdAvailable, transactions: transactions };
 }
 
 function readMasterFinance_(master, batchNo) {
-  var rows = master.getSheetByName(TABLES.FINANCE.name).getDataRange().getDisplayValues();
+  var range = master.getSheetByName(TABLES.FINANCE.name).getDataRange();
+  var rows = range.getDisplayValues();
+  var rawRows = range.getValues();
   var out = [];
   for (var r = 1; r < rows.length; r++) {
-    if (Number(rows[r][2]) !== Number(batchNo)) continue;
+    if (String(batchNo) !== "ALL" && Number(rows[r][2]) !== Number(batchNo)) continue;
     out.push({
-      id: rows[r][0], date: rows[r][1], batch: Number(rows[r][2]), label: rows[r][3], type: rows[r][4],
+      id: rows[r][0], date: rawRows[r][1] instanceof Date ? Utilities.formatDate(rawRows[r][1], Session.getScriptTimeZone(), "yyyy-MM-dd") : rows[r][1], batch: Number(rows[r][2]), label: rows[r][3], type: rows[r][4],
       currency: rows[r][5] || "IDR", idrIn: numberFromDisplay_(rows[r][6]), idrOut: numberFromDisplay_(rows[r][7]),
       usdGross: numberFromDisplay_(rows[r][8]), fee: numberFromDisplay_(rows[r][9]), usdOut: numberFromDisplay_(rows[r][10]),
       status: rows[r][12] || "-", paymentMethod: rows[r][13] || "Manual", orderId: rows[r][14] || "", note: rows[r][15] || "", legacyLocked: false
@@ -666,6 +777,7 @@ function splitArticles_(value) { var text = String(value || "").replace(/\s+(?:d
 function splitCsv_(value) { var parts = String(value || "").split(","); var out = []; for (var i = 0; i < parts.length; i++) if (parts[i].trim()) out.push(parts[i].trim()); return out; }
 function normalizeSize_(value) { var size = String(value || "").trim().toUpperCase(); return ["M", "L", "XL", "XXL", "XXXL"].indexOf(size) >= 0 ? size : "OTHER"; }
 function numberFromDisplay_(value) { var text = String(value || "").replace(/[^0-9,.-]/g, ""); if (!text) return 0; if (text.indexOf(",") >= 0 && text.indexOf(".") >= 0) text = text.lastIndexOf(",") > text.lastIndexOf(".") ? text.replace(/\./g, "").replace(",", ".") : text.replace(/,/g, ""); else if ((text.match(/\./g) || []).length > 1) text = text.replace(/\./g, ""); else text = text.replace(",", "."); return Number(text) || 0; }
+function importDate_(value) { var text = String(value || "").trim(); var match = text.match(/^(\d{1,2})[\/-](\d{1,2})[\/-](\d{4})/); if (match) return match[3] + "-" + ("0" + match[2]).slice(-2) + "-" + ("0" + match[1]).slice(-2); var date = new Date(text); if (isNaN(date.getTime())) return ""; return Utilities.formatDate(date, Session.getScriptTimeZone(), "yyyy-MM-dd"); }
 function formatInteger_(value) { return String(Math.round(value)).replace(/\B(?=(\d{3})+(?!\d))/g, "."); }
 function spreadsheetUrl_(id) { return "https://docs.google.com/spreadsheets/d/" + id + "/edit"; }
 function setFormAccepting_(urlOrId, accepting) { if (!urlOrId) return; try { FormApp.openById(resolveFileId_(urlOrId)).setAcceptingResponses(Boolean(accepting)); } catch (error) { console.warn("Status Form gagal diubah: " + error.message); } }
@@ -683,4 +795,15 @@ function resolveFileId_(urlOrId) {
     value = headers.Location || headers.location || (response.getFinalUrl && response.getFinalUrl()) || value;
   }
   throw new Error("ID Google tidak ditemukan dari URL yang diberikan.");
+}
+
+function resolveEditableFormId_(urlOrId) {
+  var value = String(urlOrId || "").trim();
+  if (/^[a-zA-Z0-9_-]{20,}$/.test(value)) return value;
+  if (/forms\.gle\//i.test(value) || /\/forms\/d\/e\//i.test(value) || /viewform/i.test(value)) {
+    throw new Error("Gunakan link editor Form: buka Form Batch 4, lalu salin URL yang berbentuk docs.google.com/forms/d/.../edit. Jangan pakai forms.gle.");
+  }
+  var match = value.match(/\/forms\/d\/([a-zA-Z0-9_-]{20,})/);
+  if (match) return match[1];
+  throw new Error("Link editor Form Batch 4 tidak valid.");
 }

@@ -13,7 +13,7 @@ test("Vercel environment contract is complete", () => {
 
 test("Apps Script exposes all CMS actions", () => {
   const code = read("google-apps-script/Code.gs");
-  for (const action of ["snapshot", "registerSources", "createBatch", "saveManualOrder", "updateOrder", "saveFinance", "setBatchStatus"]) {
+  for (const action of ["snapshot", "registerSources", "createBatch", "saveManualOrder", "updateOrder", "saveFinance", "previewFinanceImport", "importLegacyFinance", "setBatchStatus"]) {
     assert.match(code, new RegExp(`case \\\"${action}\\\"`));
   }
   assert.match(code, /CMS_SHARED_SECRET/);
@@ -49,6 +49,25 @@ test("finance is manual-only and stored in Master", () => {
   assert.match(code, /manual-only/i);
   assert.match(page, /Keuangan manual/i);
   assert.doesNotMatch(types, /financeSheetUrl/);
+});
+
+test("legacy finance import reads all rows once without changing source", () => {
+  const code = read("google-apps-script/Code.gs");
+  const page = read("app/page.tsx");
+  assert.match(code, /function readLegacyFinanceImport_/);
+  assert.match(code, /existing\[item\.id\]/);
+  assert.match(code, /FIN-IMPORT-/);
+  assert.match(page, /Import semua transaksi lama/);
+  assert.match(page, /Historis 1–3/);
+  assert.match(page, /Preview transaksi/);
+});
+
+test("public Form links are rejected with a clear editor-link instruction", () => {
+  const code = read("google-apps-script/Code.gs");
+  const page = read("app/page.tsx");
+  assert.match(code, /function resolveEditableFormId_/);
+  assert.match(code, /Jangan pakai forms\.gle/);
+  assert.doesNotMatch(page, /defaultValue="https:\/\/forms\.gle/);
 });
 
 test("manual orders support repeated item rows", () => {

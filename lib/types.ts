@@ -85,6 +85,21 @@ export type FinanceTransaction = {
   legacyLocked?: boolean;
 };
 
+export type FinanceSummary = {
+  batch: number | string;
+  idrIncome: number;
+  idrExpense: number;
+  usdGross: number;
+  paypalFee: number;
+  usdOut: number;
+  usdNet: number;
+  idrBalance: number;
+  usdBalance: number;
+  usdHeld: number;
+  usdAvailable: number;
+  transactions: FinanceTransaction[];
+};
+
 export type Snapshot = {
   ok: boolean;
   mode: "demo" | "live";
@@ -94,18 +109,8 @@ export type Snapshot = {
   orders: Order[];
   products: Product[];
   recap: RecapItem[];
-  finance: {
-    batch: number;
-    idrIncome: number;
-    idrExpense: number;
-    usdGross: number;
-    paypalFee: number;
-    usdOut: number;
-    usdNet: number;
-    idrBalance: number;
-    usdBalance: number;
-    transactions: FinanceTransaction[];
-  };
+  finance: FinanceSummary;
+  financeAll: FinanceSummary;
   connection: {
     configured: boolean;
     masterIndexUrl: string;

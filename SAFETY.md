@@ -23,7 +23,9 @@ da39599c18a951061a8ee2285535331b353719e68aebc6df449c5ca6447f0145  Keuangan_Perso
 - Legacy: `LEGACY_READ_ONLY`
 - Data baru: `MASTER`
 - Koreksi order lama disimpan di `CMS_ORDER_OVERRIDES`; baris asli tidak diubah.
-- Keuangan tidak dibaca dari Form atau Sheet keuangan lama.
+- Google Form tidak pernah membuat transaksi keuangan.
+- Sheet keuangan lama hanya dibaca saat admin menekan Preview/Import; sumber tidak pernah ditulis.
+- Import memakai ID baris stabil sehingga baris yang sama tidak digandakan.
 - Semua transaksi keuangan dibuat manual di `CMS_FINANCE`.
 - Status Form lama tidak diubah otomatis.
 - Aktivasi dan penutupan otomatis hanya berlaku untuk Form baru hasil generate CMS.
