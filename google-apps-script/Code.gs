@@ -1,5 +1,5 @@
 /**
- * BQQT PO CONTROL v2.3 — safe hybrid bridge for Vercel CMS.
+ * BQQT PO CONTROL v2.4 — safe hybrid bridge for Vercel CMS.
  *
  * SAFETY CONTRACT
  * - V1 and Batch 4 are READ ONLY.
@@ -30,7 +30,7 @@ var TABLES = {
 };
 
 function doGet() {
-  return json_({ ok: true, service: "BQQT PO CONTROL v2.3", status: "ready", safety: "legacy-read-only" });
+  return json_({ ok: true, service: "BQQT PO CONTROL v2.4", status: "ready", safety: "legacy-read-only" });
 }
 
 function doPost(e) {
@@ -323,31 +323,54 @@ function previewFinanceImport_(payload) {
 function importLegacyFinance_(payload) {
   var parsed = readLegacyFinanceImport_(payload.financeSheetUrl);
   var sheet = ensureMaster_().getSheetByName(TABLES.FINANCE.name);
-  var existingValues = sheet.getDataRange().getDisplayValues();
+  var existingValues = sheet.getDataRange().getValues();
   var existing = {};
-  for (var e = 1; e < existingValues.length; e++) if (existingValues[e][0]) existing[existingValues[e][0]] = true;
+  for (var e = 1; e < existingValues.length; e++) if (existingValues[e][0]) existing[String(existingValues[e][0])] = e;
   var added = 0;
-  var skipped = 0;
+  var repaired = 0;
+  var unchanged = 0;
   var output = [];
   for (var i = 0; i < parsed.rows.length; i++) {
     var item = parsed.rows[i];
-    if (existing[item.id]) { skipped += 1; continue; }
-    output.push([
+    var importedRow = [
       item.id, new Date(item.date + "T00:00:00"), item.batch, item.label, item.type, item.currency,
       item.idrIn, item.idrOut, item.usdGross, item.fee, item.usdOut, item.usdGross - item.fee,
       item.status, item.paymentMethod, "", item.note, new Date()
-    ]);
-    existing[item.id] = true;
+    ];
+    if (existing[item.id] !== undefined) {
+      var rowIndex = existing[item.id];
+      var changed = false;
+      // Repair only the imported numeric/currency copy. Batch edits, labels, notes,
+      // order links, and manual CMS transactions are deliberately preserved.
+      for (var c = 5; c <= 11; c++) {
+        if (!sameFinanceValue_(existingValues[rowIndex][c], importedRow[c])) changed = true;
+        existingValues[rowIndex][c] = importedRow[c];
+      }
+      if (changed) repaired += 1;
+      else unchanged += 1;
+      continue;
+    }
+    output.push(importedRow);
+    existing[item.id] = existingValues.length + output.length - 1;
     added += 1;
+  }
+  if (existingValues.length > 1 && repaired) {
+    sheet.getRange(2, 1, existingValues.length - 1, TABLES.FINANCE.headers.length).setValues(existingValues.slice(1));
   }
   if (output.length) sheet.getRange(sheet.getLastRow() + 1, 1, output.length, TABLES.FINANCE.headers.length).setValues(output);
   return {
     ok: true,
-    message: added + " transaksi lama diimpor. " + skipped + " baris sudah pernah masuk dan dilewati.",
+    message: added + " transaksi ditambah, " + repaired + " transaksi impor diperbaiki, " + unchanged + " sudah benar. Transaksi manual CMS tidak disentuh.",
     imported: added,
-    skipped: skipped,
+    repaired: repaired,
+    unchanged: unchanged,
     totalSourceRows: parsed.rows.length
   };
+}
+
+function sameFinanceValue_(left, right) {
+  if (typeof right === "number") return Math.abs(Number(left || 0) - right) < 0.000001;
+  return String(left || "") === String(right || "");
 }
 
 function readLegacyFinanceImport_(url) {
@@ -371,9 +394,9 @@ function readLegacyFinanceImport_(url) {
     var rawDate = rawValues[r][headers["tanggal"]];
     var normalizedDate = rawDate instanceof Date ? Utilities.formatDate(rawDate, Session.getScriptTimeZone(), "yyyy-MM-dd") : importDate_(dateText);
     if (!normalizedDate) continue;
-    var usdGross = numberFromDisplay_(valueByHeaders_(values[r], headers, ["usd bruto"]));
-    var fee = numberFromDisplay_(valueByHeaders_(values[r], headers, ["fee paypal"]));
-    var usdOut = numberFromDisplay_(valueByHeaders_(values[r], headers, ["usd keluar"]));
+    var usdGross = numericValueByHeaders_(rawValues[r], values[r], headers, ["usd bruto"]);
+    var fee = numericValueByHeaders_(rawValues[r], values[r], headers, ["fee paypal"]);
+    var usdOut = numericValueByHeaders_(rawValues[r], values[r], headers, ["usd keluar"]);
     var source = valueByHeaders_(values[r], headers, ["sumber"]);
     rows.push({
       id: "FIN-IMPORT-" + token + "-R" + (r + 1),
@@ -382,8 +405,8 @@ function readLegacyFinanceImport_(url) {
       label: label,
       type: valueByHeaders_(values[r], headers, ["jenis"]) || "Lainnya",
       currency: usdGross || fee || usdOut ? "USD" : "IDR",
-      idrIn: numberFromDisplay_(valueByHeaders_(values[r], headers, ["idr masuk"])),
-      idrOut: numberFromDisplay_(valueByHeaders_(values[r], headers, ["idr keluar"])),
+      idrIn: numericValueByHeaders_(rawValues[r], values[r], headers, ["idr masuk"]),
+      idrOut: numericValueByHeaders_(rawValues[r], values[r], headers, ["idr keluar"]),
       usdGross: usdGross,
       fee: fee,
       usdOut: usdOut,
@@ -395,6 +418,18 @@ function readLegacyFinanceImport_(url) {
   if (!rows.length) throw new Error("Tidak ada transaksi yang bisa diimpor.");
   rows.sort(function (a, b) { return String(a.date).localeCompare(String(b.date)); });
   return { sourceName: book.getName(), rows: rows };
+}
+
+function numericValueByHeaders_(rawRow, displayRow, headers, aliases) {
+  for (var i = 0; i < aliases.length; i++) {
+    var index = headers[normalize_(aliases[i])];
+    if (index === undefined) continue;
+    var raw = rawRow[index];
+    if (typeof raw === "number" && isFinite(raw)) return raw;
+    if (raw !== null && raw !== "" && !isNaN(Number(raw))) return Number(raw);
+    return numberFromDisplay_(displayRow[index]);
+  }
+  return 0;
 }
 
 function summarizeImportRows_(rows) {

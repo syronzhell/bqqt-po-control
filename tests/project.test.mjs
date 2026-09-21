@@ -51,13 +51,16 @@ test("finance is manual-only and stored in Master", () => {
   assert.doesNotMatch(types, /financeSheetUrl/);
 });
 
-test("legacy finance import reads all rows once without changing source", () => {
+test("legacy finance import repairs localized numbers without changing source", () => {
   const code = read("google-apps-script/Code.gs");
   const page = read("app/page.tsx");
   assert.match(code, /function readLegacyFinanceImport_/);
-  assert.match(code, /existing\[item\.id\]/);
+  assert.match(code, /function numericValueByHeaders_/);
+  assert.match(code, /numericValueByHeaders_\(rawValues\[r\]/);
+  assert.match(code, /existingValues\[rowIndex\]\[c\] = importedRow\[c\]/);
   assert.match(code, /FIN-IMPORT-/);
-  assert.match(page, /Import semua transaksi lama/);
+  assert.match(page, /Import atau perbaiki transaksi lama/);
+  assert.match(page, /Saldo IDR sumber/);
   assert.match(page, /Historis 1–3/);
   assert.match(page, /Preview transaksi/);
 });

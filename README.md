@@ -1,4 +1,4 @@
-# BQQT PO Control v2.3
+# BQQT PO Control v2.4
 
 CMS pribadi untuk mengelola preorder kaos per batch di Vercel.
 
@@ -22,7 +22,8 @@ CMS pribadi untuk mengelola preorder kaos per batch di Vercel.
 - Generate copy Google Form per batch.
 - Semua respons batch baru masuk ke satu Master.
 - Transaksi baru tetap diinput manual per batch.
-- Import seluruh tab `Transaksi` lama mulai No. 1 dengan preview dan perlindungan anti-duplikat.
+- Import seluruh tab `Transaksi` lama mulai No. 1 dengan preview dan repair aman tanpa duplikasi.
+- Angka IDR dibaca dari nilai numerik asli, bukan teks tampilan `Rp160.000`.
 - Filter keuangan Semua, Historis 1–3, dan per batch.
 - Batch transaksi hasil import bisa dikoreksi dari dashboard.
 - Transaksi keuangan manual bisa dikoreksi dari dashboard.
