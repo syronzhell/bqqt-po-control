@@ -9,9 +9,12 @@ export async function callAppsScript(action: string, payload: Record<string, unk
     body: JSON.stringify({ action, payload, secret: sharedSecret }),
     redirect: "follow",
     cache: "no-store",
+    signal: AbortSignal.timeout(action === "snapshot" ? 25000 : 40000),
   });
   const text = await response.text();
-  const data = JSON.parse(text);
+  let data;
+  try { data = JSON.parse(text); }
+  catch { throw new Error("Apps Script mengirim respons yang tidak valid."); }
   if (!response.ok || data.ok === false) throw new Error(data.message || "Apps Script gagal memproses file.");
   return data;
 }

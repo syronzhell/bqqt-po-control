@@ -32,14 +32,24 @@ const nav: { id: View; label: string; icon: Parameters<typeof Icon>[0]["name"] }
 ];
 
 async function cms(action: string, payload: Record<string, unknown> = {}) {
-  const response = await fetch("/api/cms", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ action, payload }),
-  });
-  const data = await response.json();
-  if (!response.ok || data.ok === false) throw new Error(data.message || "Aksi gagal.");
-  return data;
+  const controller = new AbortController();
+  const timeout = window.setTimeout(() => controller.abort(), action === "snapshot" ? 30000 : 45000);
+  try {
+    const response = await fetch("/api/cms", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action, payload }),
+      signal: controller.signal,
+    });
+    const data = await response.json();
+    if (!response.ok || data.ok === false) throw new Error(data.detail ? `${data.message} ${data.detail}` : data.message || "Aksi gagal.");
+    return data;
+  } catch (error) {
+    if (error instanceof DOMException && error.name === "AbortError") throw new Error("Google terlalu lama merespons. Coba lagi.");
+    throw error;
+  } finally {
+    window.clearTimeout(timeout);
+  }
 }
 
 function base64UrlBytes(value: string) {
@@ -139,6 +149,7 @@ export default function Home() {
   const [notice, setNotice] = useState("");
   const [mobileNav, setMobileNav] = useState(false);
   const [generateOpen, setGenerateOpen] = useState(false);
+  const [loadError, setLoadError] = useState("");
 
   useEffect(() => {
     fetch("/api/auth/session", { cache: "no-store" })
@@ -195,13 +206,16 @@ export default function Home() {
     window.setTimeout(() => setNotice(""), 3400);
   }
 
-  async function refresh() {
+  async function refresh(force = false) {
     setBusy(true);
+    setLoadError("");
     try {
-      const data = await cms("snapshot") as Snapshot;
+      const data = await cms("snapshot", { force }) as Snapshot;
       setSnapshot(data);
     } catch (error) {
-      flash(error instanceof Error ? error.message : "Sinkronisasi gagal.");
+      const message = error instanceof Error ? error.message : "Sinkronisasi gagal.";
+      setLoadError(message);
+      flash(message);
     } finally {
       setBusy(false);
     }
@@ -240,13 +254,13 @@ export default function Home() {
       <main className="main-area">
         <header className="topbar">
           <div className="topbar-left"><button className="icon-button mobile-only" onClick={() => setMobileNav(true)} aria-label="Buka menu"><Icon name="menu" /></button><span className="crumb">PERSONAL BQQT / <b>PO CONTROL</b></span></div>
-          <div className="top-actions"><NotificationButton flash={flash}/><button className="button ghost" onClick={refresh} disabled={busy}><Icon name="sync" />{busy ? "Syncing…" : "Sync"}</button><button className="button primary" onClick={() => setGenerateOpen(true)}><Icon name="plus" />Generate batch</button></div>
+          <div className="top-actions"><NotificationButton flash={flash}/><button className="button ghost" onClick={() => refresh(true)} disabled={busy}><Icon name="sync" />{busy ? "Syncing…" : "Sync"}</button><button className="button primary" onClick={() => setGenerateOpen(true)}><Icon name="plus" />Generate batch</button></div>
         </header>
 
         {notice && <div className="toast"><Icon name="check" />{notice}</div>}
         <div className="page-wrap">
           <InstallHint/>
-          {!snapshot ? <DashboardSkeleton /> : <>
+          {!snapshot ? loadError ? <LoadFailure message={loadError} retry={() => refresh(true)}/> : <DashboardSkeleton /> : <>
             {view === "overview" && <Overview data={snapshot} onNavigate={(target) => target === "generate" ? setGenerateOpen(true) : setView(target)} />}
             {view === "batches" && <Batches data={snapshot} setData={setSnapshot} flash={flash} />}
             {view === "orders" && <Orders data={snapshot} setData={setSnapshot} flash={flash} />}
@@ -634,3 +648,7 @@ function CheckLine({ done, title, text }: { done: boolean; title: string; text: 
 function Field({ label, hint, wide = false, children }: { label: string; hint?: string; wide?: boolean; children: React.ReactNode }) { return <label className={`field ${wide ? "wide" : ""}`}><span>{label}</span>{children}{hint && <small>{hint}</small>}</label>; }
 
 function DashboardSkeleton() { return <div className="skeleton-wrap"><div className="skeleton title"/><div className="metrics-grid"><i/><i/><i/><i/></div><div className="skeleton body"/></div>; }
+
+function LoadFailure({ message, retry }: { message: string; retry: () => void }) {
+  return <section className="panel load-failure"><span>!</span><h2>Data belum berhasil dimuat.</h2><p>{message}</p><button className="button primary" onClick={retry}><Icon name="sync"/>Coba lagi</button></section>;
+}

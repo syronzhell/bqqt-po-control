@@ -359,6 +359,10 @@ td > span:not(.source-pill) { margin-top: 3px; color: #888; font-size: .68rem; }
 .skeleton.title { width: 60%; height: 90px; }
 .skeleton.body { height: 360px; }
 .skeleton-wrap .metrics-grid i { height: 150px; background: #e3e3de; border-radius: 12px; }
+.load-failure { display: grid; min-height: 360px; place-content: center; justify-items: center; gap: 12px; padding: 30px; text-align: center; }
+.load-failure > span { display: grid; width: 52px; height: 52px; place-items: center; color: #5b4300; background: #fff1b8; border: 1px solid #e1c14a; border-radius: 16px; font-size: 1.5rem; font-weight: 950; }
+.load-failure h2 { margin: 6px 0 0; font-size: 1.35rem; }
+.load-failure p { max-width: 520px; margin: 0 0 8px; color: var(--muted); font-size: .76rem; line-height: 1.5; }
 @keyframes pulse { to { background-position: -200% 0; } }
 
 @media (display-mode: standalone) {

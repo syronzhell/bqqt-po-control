@@ -131,6 +131,19 @@ test("clean dashboard includes persistent system activity log", () => {
   assert.match(types, /ActivityItem/);
 });
 
+test("initial loading is bounded and optimized for multiple devices", () => {
+  const page = read("app/page.tsx");
+  const bridge = read("lib/apps-script.ts");
+  const code = read("google-apps-script/Code.gs");
+  assert.match(page, /function LoadFailure/);
+  assert.match(page, /Google terlalu lama merespons/);
+  assert.match(bridge, /AbortSignal\.timeout/);
+  assert.match(code, /CacheService\.getScriptCache/);
+  assert.match(code, /SNAPSHOT_V29/);
+  assert.match(code, /function readMasterOrderStats_/);
+  assert.match(code, /CMS_SCHEMA_VERSION/);
+});
+
 test("PWA opens standalone and supports iPhone order push notifications", () => {
   const manifest = read("app/manifest.ts");
   const worker = read("public/sw.js");

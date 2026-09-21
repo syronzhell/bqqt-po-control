@@ -1,5 +1,5 @@
 /**
- * BQQT PO CONTROL v2.8 — clean UI activity bridge for Vercel CMS.
+ * BQQT PO CONTROL v2.9 — fast multi-device bridge for Vercel CMS.
  *
  * SAFETY CONTRACT
  * - V1 and Batch 4 are READ ONLY.
@@ -16,7 +16,8 @@ var CFG = {
   B4_SHEET_ID: "LEGACY_BATCH4_SHEET_ID",
   CUTOVER_AT: "CMS_CUTOVER_AT",
   SECRET: "CMS_SHARED_SECRET",
-  PUSH_WEBHOOK: "CMS_PUSH_WEBHOOK_URL"
+  PUSH_WEBHOOK: "CMS_PUSH_WEBHOOK_URL",
+  SCHEMA_VERSION: "CMS_SCHEMA_VERSION"
 };
 
 var TABLES = {
@@ -33,7 +34,7 @@ var TABLES = {
 };
 
 function doGet() {
-  return json_({ ok: true, service: "BQQT PO CONTROL v2.8", status: "ready", safety: "legacy-read-only" });
+  return json_({ ok: true, service: "BQQT PO CONTROL v2.9", status: "ready", safety: "legacy-read-only" });
 }
 
 function doPost(e) {
@@ -43,7 +44,7 @@ function doPost(e) {
     var payload = input.payload || {};
     var result;
     switch (String(input.action || "snapshot")) {
-      case "snapshot": result = snapshot_(); break;
+      case "snapshot": result = snapshot_(payload); break;
       case "registerSources": result = registerSources_(payload); break;
       case "createBatch": result = createBatch_(payload); break;
       case "saveManualOrder": result = saveManualOrder_(payload.order || {}); break;
@@ -114,11 +115,28 @@ function registerSources_(payload) {
   return { ok: true, message: "Batch 4 terhubung. Manual order dan keuangan baru siap dipakai di CMS.", masterIndexUrl: master.getUrl(), safety: "legacy-read-only" };
 }
 
-function snapshot_() {
-  var props = PropertiesService.getScriptProperties();
-  var masterId = props.getProperty(CFG.MASTER_ID);
-  var b4SheetId = props.getProperty(CFG.B4_SHEET_ID);
-  if (!masterId || !b4SheetId) return emptySnapshot_();
+function snapshot_(options) {
+  var force = options && options.force === true;
+  var cache = CacheService.getScriptCache();
+  if (!force) {
+    var cached = cache.get("SNAPSHOT_V29");
+    if (cached) { try { return JSON.parse(cached); } catch (ignore) {} }
+  }
+  var snapshotLock = LockService.getScriptLock();
+  if (!snapshotLock.tryLock(8000)) {
+    var waitingCache = cache.get("SNAPSHOT_V29");
+    if (waitingCache) { try { return JSON.parse(waitingCache); } catch (ignoreWaiting) {} }
+    throw new Error("Sinkronisasi sedang dipakai perangkat lain. Tekan Coba lagi.");
+  }
+  try {
+    if (!force) {
+      var rechecked = cache.get("SNAPSHOT_V29");
+      if (rechecked) { try { return JSON.parse(rechecked); } catch (ignoreRecheck) {} }
+    }
+    var props = PropertiesService.getScriptProperties();
+    var masterId = props.getProperty(CFG.MASTER_ID);
+    var b4SheetId = props.getProperty(CFG.B4_SHEET_ID);
+    if (!masterId || !b4SheetId) return emptySnapshot_();
 
   var master = ensureMaster_();
   syncGeneratedResponses_(master);
@@ -126,23 +144,30 @@ function snapshot_() {
   var active = 4;
   for (var i = 0; i < batches.length; i++) if (batches[i].status === "ACTIVE" && Number(batches[i].number)) active = Number(batches[i].number);
 
+  var legacyBatch4Orders = applyOrderOverrides_(master, readLegacyOrders_(b4SheetId, 4));
+  var masterStats = readMasterOrderStats_(master);
   var orders = readMasterOrders_(master, active);
-  if (active === 4) orders = applyOrderOverrides_(master, readLegacyOrders_(b4SheetId, 4)).concat(orders);
+  if (active === 4) orders = legacyBatch4Orders.concat(orders);
   var products = readProducts_(master, active);
   if (active === 4 && !products.length) products = productsFromOrders_(orders, active);
   var recap = recapOrders_(orders);
 
   for (var b = 0; b < batches.length; b++) {
     var batchNo = Number(batches[b].number);
-    var statsOrders = [];
-    if (String(batches[b].number) === "1–3") statsOrders = readLegacyHistoryStats_(props.getProperty(CFG.V1_ID));
-    else if (batchNo === 4) statsOrders = applyOrderOverrides_(master, readLegacyOrders_(b4SheetId, 4)).concat(readMasterOrders_(master, 4));
-    else if (batchNo) statsOrders = readMasterOrders_(master, batchNo);
-    batches[b].orders = statsOrders.length;
-    batches[b].items = countItems_(statsOrders);
+    if (String(batches[b].number) === "1–3") {
+      var historyStats = readLegacyHistoryStats_(props.getProperty(CFG.V1_ID));
+      batches[b].orders = historyStats.orders;
+      batches[b].items = historyStats.items;
+    } else if (batchNo === 4) {
+      batches[b].orders = legacyBatch4Orders.length + ((masterStats[4] && masterStats[4].orders) || 0);
+      batches[b].items = countItems_(legacyBatch4Orders) + ((masterStats[4] && masterStats[4].items) || 0);
+    } else if (batchNo) {
+      batches[b].orders = (masterStats[batchNo] && masterStats[batchNo].orders) || 0;
+      batches[b].items = (masterStats[batchNo] && masterStats[batchNo].items) || 0;
+    }
   }
 
-  return {
+  var snapshot = {
     ok: true, mode: "live", generatedAt: new Date().toISOString(), activeBatch: active,
     batches: batches, orders: orders, products: products, recap: recap,
     finance: readFinance_(master, active),
@@ -151,6 +176,11 @@ function snapshot_() {
     activity: readActivity_(master, 150),
     connection: { configured: true, masterIndexUrl: master.getUrl(), message: "Batch 4 hybrid aktif. Keuangan diisi manual di CMS.", legacyReadOnly: true, cutoverAt: props.getProperty(CFG.CUTOVER_AT) || "" }
   };
+    try { cache.put("SNAPSHOT_V29", JSON.stringify(snapshot), 45); } catch (cacheError) { console.warn("Snapshot cache dilewati: " + cacheError.message); }
+    return snapshot;
+  } finally {
+    try { if (snapshotLock.hasLock()) snapshotLock.releaseLock(); } catch (ignoreRelease) {}
+  }
 }
 
 function emptySnapshot_() {
@@ -692,6 +722,7 @@ function setBatchStatus_(payload) {
 }
 
 function logActivity_(master, type, title, detail, batchNo, referenceId, source) {
+  try { CacheService.getScriptCache().remove("SNAPSHOT_V29"); } catch (ignoreCache) {}
   var lock = LockService.getScriptLock();
   try {
     if (!lock.tryLock(5000)) return;
@@ -734,15 +765,20 @@ function ensureMaster_() {
   var props = PropertiesService.getScriptProperties();
   var id = props.getProperty(CFG.MASTER_ID);
   var book = null;
+  var created = false;
   if (id) { try { book = SpreadsheetApp.openById(id); } catch (ignore) {} }
   if (!book) {
     book = SpreadsheetApp.create("BQQT PO Master");
     props.setProperty(CFG.MASTER_ID, book.getId());
+    created = true;
   }
-  var names = Object.keys(TABLES);
-  for (var i = 0; i < names.length; i++) ensureTable_(book, TABLES[names[i]]);
-  var blank = book.getSheetByName("Sheet1");
-  if (blank && book.getSheets().length > 1 && blank.getLastRow() === 0) book.deleteSheet(blank);
+  if (created || props.getProperty(CFG.SCHEMA_VERSION) !== "29") {
+    var names = Object.keys(TABLES);
+    for (var i = 0; i < names.length; i++) ensureTable_(book, TABLES[names[i]]);
+    var blank = book.getSheetByName("Sheet1");
+    if (blank && book.getSheets().length > 1 && blank.getLastRow() === 0) book.deleteSheet(blank);
+    props.setProperty(CFG.SCHEMA_VERSION, "29");
+  }
   return book;
 }
 
@@ -825,6 +861,25 @@ function readMasterOrders_(master, batchNo) {
     out.push(orderFromParts_(orderValues[r], itemsByOrder[orderValues[r][0]] || []));
   }
   return attachMasterProofLinks_(master, out);
+}
+
+function readMasterOrderStats_(master) {
+  var orderValues = master.getSheetByName(TABLES.ORDERS.name).getDataRange().getDisplayValues();
+  var itemValues = master.getSheetByName(TABLES.ITEMS.name).getDataRange().getDisplayValues();
+  var stats = {};
+  for (var r = 1; r < orderValues.length; r++) {
+    var orderBatch = Number(orderValues[r][1]);
+    if (!orderBatch) continue;
+    if (!stats[orderBatch]) stats[orderBatch] = { orders: 0, items: 0 };
+    stats[orderBatch].orders += 1;
+  }
+  for (var i = 1; i < itemValues.length; i++) {
+    var itemBatch = Number(itemValues[i][2]);
+    if (!itemBatch) continue;
+    if (!stats[itemBatch]) stats[itemBatch] = { orders: 0, items: 0 };
+    stats[itemBatch].items += Math.max(1, Number(itemValues[i][5]) || 1);
+  }
+  return stats;
 }
 
 function attachMasterProofLinks_(master, orders) {
@@ -981,8 +1036,44 @@ function legacyOrder_(id, batchNo, source, row, data) {
 }
 
 function readLegacyHistoryStats_(sheetId) {
-  if (!sheetId) return [];
-  try { return readLegacyOrders_(sheetId, 0); } catch (error) { console.warn("Riwayat 1–3 gagal dibaca: " + error.message); return []; }
+  if (!sheetId) return { orders: 0, items: 0 };
+  var cache = CacheService.getScriptCache();
+  var key = "HISTORY_STATS_" + String(sheetId).slice(-18);
+  var cached = cache.get(key);
+  if (cached) { try { return JSON.parse(cached); } catch (ignore) {} }
+  try {
+    var book = SpreadsheetApp.openById(sheetId);
+    var stats = { orders: 0, items: 0 };
+    var response = book.getSheetByName("Form responses 1") || findResponseSheet_(book);
+    if (response && response.getLastRow() >= 2) {
+      var rows = response.getDataRange().getDisplayValues();
+      var map = headerMapFromRow_(rows[0]);
+      for (var r = 1; r < rows.length; r++) {
+        if (!valueByHeaders_(rows[r], map, ["full name", "nama lengkap"])) continue;
+        var articles = splitArticles_(valueByHeaders_(rows[r], map, ["article", "artikel"]));
+        var qty = Math.max(1, Number(valueByHeaders_(rows[r], map, ["quantity", "qty", "jumlah"])) || 1);
+        stats.orders += 1;
+        stats.items += articles.length === 1 ? qty : articles.length;
+      }
+    }
+    var shipment = book.getSheetByName("Shipment");
+    if (shipment && shipment.getLastRow() >= 4) {
+      var shipmentRows = Math.max(1, shipment.getLastRow() - 3);
+      var manual = shipment.getRange(4, 16, shipmentRows, 12).getDisplayValues();
+      for (var m = 0; m < manual.length; m++) {
+        if (!manual[m][1] && !manual[m][7]) continue;
+        var manualArticles = splitArticles_(manual[m][7] || "Manual item");
+        var manualQty = Math.max(1, Number(manual[m][6]) || manualArticles.length || 1);
+        stats.orders += 1;
+        stats.items += manualArticles.length === 1 ? manualQty : manualArticles.length;
+      }
+    }
+    cache.put(key, JSON.stringify(stats), 21600);
+    return stats;
+  } catch (error) {
+    console.warn("Riwayat 1–3 gagal dibaca: " + error.message);
+    return { orders: 0, items: 0 };
+  }
 }
 
 function readFinance_(master, batchNo) {

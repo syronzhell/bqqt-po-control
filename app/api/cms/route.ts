@@ -32,10 +32,11 @@ export async function POST(request: Request) {
       headers: { "Cache-Control": "no-store" },
     });
   } catch (error) {
+    const timedOut = error instanceof Error && (error.name === "TimeoutError" || error.name === "AbortError");
     return NextResponse.json({
       ok: false,
-      message: "Dashboard gagal terhubung ke Apps Script.",
+      message: timedOut ? "Google terlalu lama merespons." : "Dashboard gagal terhubung ke Apps Script.",
       detail: error instanceof Error ? error.message : "Unknown error",
-    }, { status: 502 });
+    }, { status: timedOut ? 504 : 502 });
   }
 }
