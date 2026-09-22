@@ -189,6 +189,20 @@ test("manual orders support repeated item rows", () => {
   assert.match(code, /replaceItems_/);
 });
 
+test("order and finance recap PDFs are authenticated and date-filtered", () => {
+  const route = read("app/api/reports/route.ts");
+  const page = read("app/page.tsx");
+  assert.match(route, /isAuthenticated/);
+  assert.match(route, /async function orderReport/);
+  assert.match(route, /async function financeReport/);
+  assert.match(route, /KOREKSI CMS/);
+  assert.match(route, /Content-Type.*application\/pdf/);
+  assert.match(page, /Recap order PDF/);
+  assert.match(page, /financeDateKey/);
+  assert.match(page, /type="date"/);
+  assert.match(page, /Recap PDF/);
+});
+
 test("shipment notes stay separate from Form notes and work for every order source", () => {
   const page = read("app/page.tsx");
   const code = read("google-apps-script/Code.gs");

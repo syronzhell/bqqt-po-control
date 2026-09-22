@@ -1,5 +1,5 @@
 /**
- * BQQT PO CONTROL v2.9.2 — custom articles and mixed PO/ready-stock orders.
+ * BQQT PO CONTROL v2.9.3 — PDF order recap and dated finance correction reports.
  *
  * SAFETY CONTRACT
  * - V1 and Batch 4 are READ ONLY.
@@ -34,7 +34,7 @@ var TABLES = {
 };
 
 function doGet() {
-  return json_({ ok: true, service: "BQQT PO CONTROL v2.9.2", status: "ready", safety: "legacy-read-only" });
+  return json_({ ok: true, service: "BQQT PO CONTROL v2.9.3", status: "ready", safety: "legacy-read-only" });
 }
 
 function doPost(e) {

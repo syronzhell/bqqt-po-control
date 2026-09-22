@@ -1,4 +1,4 @@
-# BQQT PO Control v2.9.2
+# BQQT PO Control v2.9.3
 
 CMS pribadi untuk mengelola preorder kaos per batch di Vercel.
 
@@ -43,6 +43,8 @@ CMS pribadi untuk mengelola preorder kaos per batch di Vercel.
 - Bisa dipasang ke Home Screen iPhone sebagai PWA fullscreen dengan ikon dan splash screen.
 - Web Push memberi notifikasi order Form maupun input manual saat dashboard sedang tertutup.
 - Badge ikon dan tap notifikasi langsung membuka Order & Shipment tanpa membocorkan data buyer di Lock Screen.
+- Recap order dapat diunduh sebagai PDF berisi rekap produksi PO, detail buyer, item ready stock, note, dan penanda koreksi CMS.
+- Keuangan dapat difilter per rentang tanggal lalu diunduh sebagai PDF ledger untuk pengecekan dan koreksi data.
 - Report saldo IDR dan USD tetap dipisah.
 - Login admin server-side untuk deployment Vercel.
 

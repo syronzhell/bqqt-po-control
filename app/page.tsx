@@ -87,6 +87,16 @@ function normalizedCategory(value: string) {
   return String(value || "").trim().toLowerCase().replace(/\s+/g, " ");
 }
 
+function financeDateKey(value: string) {
+  const text = String(value || "").trim();
+  const iso = text.match(/^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})/);
+  if (iso) return `${iso[1]}-${iso[2].padStart(2, "0")}-${iso[3].padStart(2, "0")}`;
+  const local = text.match(/^(\d{1,2})[-/.](\d{1,2})[-/.](\d{4})/);
+  if (local) return `${local[3]}-${local[2].padStart(2, "0")}-${local[1].padStart(2, "0")}`;
+  const parsed = new Date(text);
+  return Number.isNaN(parsed.getTime()) ? "" : parsed.toISOString().slice(0, 10);
+}
+
 function categoryGroup(value: string) {
   const category = normalizedCategory(value);
   if (["pendapatan", "pendapatan kaos", "ongkir masuk"].includes(category)) return "revenue";
@@ -463,7 +473,7 @@ function Orders({ data, setData, flash }: { data: Snapshot; setData: (data: Snap
     finally { setDownloading(false); }
   }
   return <>
-    <PageTitle kicker="ORDER & SHIPMENT" title={`Batch ${data.activeBatch}: ${data.orders.length} order.`} copy="Preview bukti dan label sekarang tetap di dalam CMS. Label bisa digabung menjadi satu PDF." actions={<><button className="button outline" disabled={!checked.length || downloading} onClick={() => downloadLabels(checked)}><Icon name="download"/>{downloading ? "Menyiapkan…" : `Download terpilih (${checked.length})`}</button><button className="button outline" disabled={!labelOrders.length || downloading} onClick={() => downloadLabels(labelOrders.map((order) => order.id))}><Icon name="download"/>Download semua</button><button className="button primary" onClick={createManual}><Icon name="plus"/>Input manual</button></>}/>
+    <PageTitle kicker="ORDER & SHIPMENT" title={`Batch ${data.activeBatch}: ${data.orders.length} order.`} copy="Preview bukti dan label sekarang tetap di dalam CMS. Label bisa digabung menjadi satu PDF." actions={<><a className="button outline" href={`/api/reports?type=orders&batch=${data.activeBatch}`}><Icon name="download"/>Recap order PDF</a><button className="button outline" disabled={!checked.length || downloading} onClick={() => downloadLabels(checked)}><Icon name="download"/>{downloading ? "Menyiapkan…" : `Download terpilih (${checked.length})`}</button><button className="button outline" disabled={!labelOrders.length || downloading} onClick={() => downloadLabels(labelOrders.map((order) => order.id))}><Icon name="download"/>Download semua</button><button className="button primary" onClick={createManual}><Icon name="plus"/>Input manual</button></>}/>
     <section className="panel table-panel"><div className="table-toolbar"><div className="search-box"><Icon name="search"/><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Cari nama, artikel, note…"/></div><div className="segmented"><button className={source === "ALL" ? "active" : ""} onClick={() => setSource("ALL")}>Semua</button><button className={source === "FORM" ? "active" : ""} onClick={() => setSource("FORM")}>Form</button><button className={source === "MANUAL" ? "active" : ""} onClick={() => setSource("MANUAL")}>Manual</button></div></div><div className="table-scroll"><table><thead><tr><th className="check-column"><input type="checkbox" checked={allFilteredChecked} onChange={toggleAllFiltered} aria-label="Pilih semua label yang terlihat"/></th><th>Buyer</th><th>Sumber</th><th>Negara</th><th>Artikel</th><th>Size</th><th>Qty</th><th>Note Shipment</th><th>Bukti TF</th><th>Label</th><th></th></tr></thead><tbody>{filtered.map((order) => <tr key={order.id}><td className="check-column"><input type="checkbox" disabled={!order.labelUrl} checked={checked.includes(order.id)} onChange={() => toggleOne(order.id)} aria-label={`Pilih label ${order.name}`}/></td><td><b>{order.name}</b><span>{order.email}</span></td><td><span className={`source-pill ${order.source === "FORM" ? "auto" : "manual"}`}>{order.source}</span>{order.hasOverride ? <span className="locked-text">KOREKSI CMS</span> : order.legacyLocked && <span className="locked-text">SUMBER LAMA</span>}</td><td>{order.country}</td><td className="article-cell">{order.items.map((item, index) => <span className="item-line" key={`${item.article}-${item.size}-${index}`}>{item.qty}× {item.article}{item.stockType === "READY_STOCK" && <small className="item-type-pill">READY</small>}</span>)}</td><td>{order.items.map((item, index) => <b className="item-line" key={`${item.article}-${item.size}-${index}`}>{item.size || "—"}</b>)}</td><td>{order.qty}</td><td className="shipment-note-cell">{order.shipmentNote ? <span>{order.shipmentNote}</span> : "—"}</td><td>{order.proofUrl ? <button className="proof-link" onClick={() => setPreview({ order, kind: "proof" })}><Icon name="external"/>Cek</button> : "—"}</td><td>{order.labelUrl ? <button className="table-link button-link" onClick={() => setPreview({ order, kind: "label" })}>Cek label</button> : "—"}</td><td><button className="icon-button" onClick={() => setSelected(order)} aria-label={`${order.legacyLocked ? "Koreksi" : "Edit"} ${order.name}`}><Icon name="edit"/></button></td></tr>)}</tbody></table></div>{filtered.length === 0 && <div className="empty-state">Tidak ada order yang cocok.</div>}</section>
     {selected && <OrderEditor order={selected} products={data.products} onClose={() => setSelected(null)} onSave={save}/>} 
     {preview && <FilePreviewModal order={preview.order} kind={preview.kind} onClose={() => setPreview(null)}/>} 
@@ -524,15 +534,24 @@ function Finance({ data, setData, flash }: { data: Snapshot; setData: (data: Sna
   const [importing, setImporting] = useState(false);
   const [filePreview, setFilePreview] = useState<Order | null>(null);
   const [filter, setFilter] = useState("ALL");
+  const [dateFrom, setDateFrom] = useState("");
+  const [dateTo, setDateTo] = useState("");
   const [rateDraft, setRateDraft] = useState(String(data.financeSettings?.usdIdrRate || 17000));
   const [rateBusy, setRateBusy] = useState(false);
   const [rateOpen, setRateOpen] = useState(false);
   const allTransactions = data.financeAll?.transactions || data.finance.transactions;
-  const visibleTransactions = filter === "ALL" ? allTransactions : allTransactions.filter((item) => Number(item.batch) === Number(filter));
+  const batchTransactions = filter === "ALL" ? allTransactions : allTransactions.filter((item) => Number(item.batch) === Number(filter));
+  const visibleTransactions = batchTransactions.filter((item) => {
+    const key = financeDateKey(item.date);
+    return (!dateFrom || key >= dateFrom) && (!dateTo || key <= dateTo);
+  });
   const summary = summarizeFinance(visibleTransactions, filter);
   const rate = Number(data.financeSettings?.usdIdrRate || 17000);
   const report = buildFinanceReport(visibleTransactions, rate);
-  const filterLabel = filter === "ALL" ? "SEMUA" : filter === "0" ? "HISTORIS 1–3" : `BATCH ${filter}`;
+  const batchLabel = filter === "ALL" ? "SEMUA" : filter === "0" ? "HISTORIS 1–3" : `BATCH ${filter}`;
+  const periodLabel = dateFrom || dateTo ? `${dateFrom || "AWAL"} — ${dateTo || "TERBARU"}` : "SEMUA TANGGAL";
+  const filterLabel = `${batchLabel} · ${periodLabel}`;
+  const financeReportUrl = `/api/reports?type=finance&batch=${encodeURIComponent(filter)}&from=${encodeURIComponent(dateFrom)}&to=${encodeURIComponent(dateTo)}`;
   const proofByOrderId = new Map(data.orders.filter((order) => order.proofUrl).map((order) => [order.id, order]));
   const ordersWithProof = data.orders.filter((order) => order.proofUrl && order.name.trim().length >= 4);
 
@@ -589,9 +608,9 @@ function Finance({ data, setData, flash }: { data: Snapshot; setData: (data: Sna
   }
 
   return <>
-    <PageTitle kicker="FINANCE REPORT" title="Keuangan BQQT." copy="Ringkasan bisnis, PayPal audit, modal, hutang, dan ledger transaksi dalam satu halaman." actions={<><button className="button outline" onClick={() => setImporting(true)}><Icon name="sheet"/>Import / perbaiki sheet lama</button><button className="button primary" onClick={newTransaction}><Icon name="plus"/>Tambah transaksi</button></>}/>
+    <PageTitle kicker="FINANCE REPORT" title="Keuangan BQQT." copy="Ringkasan bisnis, PayPal audit, modal, hutang, dan ledger transaksi dalam satu halaman." actions={<><a className="button outline" href={financeReportUrl}><Icon name="download"/>Recap PDF</a><button className="button outline" onClick={() => setImporting(true)}><Icon name="sheet"/>Import / perbaiki sheet lama</button><button className="button primary" onClick={newTransaction}><Icon name="plus"/>Tambah transaksi</button></>}/>
     <div className="manual-finance-banner"><b>MANUAL + IMPORT</b><span>Import ulang memperbaiki salinan ledger lama tanpa menyentuh transaksi manual CMS atau Google Form.</span></div>
-    <div className="segmented finance-filter"><button className={filter === "ALL" ? "active" : ""} onClick={() => setFilter("ALL")}>Semua</button><button className={filter === "0" ? "active" : ""} onClick={() => setFilter("0")}>Historis 1–3</button>{data.batches.filter((batch) => typeof batch.number === "number").map((batch) => <button key={batch.id} className={filter === String(batch.number) ? "active" : ""} onClick={() => setFilter(String(batch.number))}>Batch {batch.number}</button>)}</div>
+    <div className="finance-control-row"><div className="segmented finance-filter"><button className={filter === "ALL" ? "active" : ""} onClick={() => setFilter("ALL")}>Semua</button><button className={filter === "0" ? "active" : ""} onClick={() => setFilter("0")}>Historis 1–3</button>{data.batches.filter((batch) => typeof batch.number === "number").map((batch) => <button key={batch.id} className={filter === String(batch.number) ? "active" : ""} onClick={() => setFilter(String(batch.number))}>Batch {batch.number}</button>)}</div><div className="date-filter"><label><span>Mulai</span><input type="date" value={dateFrom} max={dateTo || undefined} onChange={(event) => setDateFrom(event.target.value)}/></label><label><span>Sampai</span><input type="date" value={dateTo} min={dateFrom || undefined} onChange={(event) => setDateTo(event.target.value)}/></label>{(dateFrom || dateTo) && <button type="button" onClick={() => { setDateFrom(""); setDateTo(""); }}>Reset</button>}</div></div>
     <section className="metrics-grid finance-metrics"><Metric label="SALDO KAS IDR" value={idr.format(summary.idrBalance)} note={`${idr.format(summary.idrIncome)} masuk · ${idr.format(summary.idrExpense)} keluar`} tone="acid"/><Metric label="PAYPAL AVAILABLE" value={usd.format(summary.usdAvailable)} note={`${usd.format(summary.usdBalance)} saldo total`} tone="cyan"/><Metric label="PAYPAL DITAHAN" value={usd.format(summary.usdHeld)} note={filterLabel}/><Metric label="PROFIT BERSIH*" value={idr.format(report.netProfitIdr)} note={`Kurs ${idr.format(rate)} / USD`}/></section>
 
     <section className="finance-report-grid">
