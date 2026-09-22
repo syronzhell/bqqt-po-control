@@ -1,4 +1,4 @@
-# Cara Pasang BQQT PO Control v2.9.3
+# Cara Pasang BQQT PO Control v2.9.4
 
 Panduan ini dibuat pelan-pelan. Jangan loncat langkah.
 
@@ -17,16 +17,16 @@ Yang perlu disiapkan:
 1. Akun Google yang bisa membuka Form dan Sheet Batch 4.
 2. Akun GitHub.
 3. Akun Vercel.
-4. ZIP `BQQT_PO_CONTROL_VERCEL_v2.9.3_PDF_REPORTS.zip`.
+4. ZIP `BQQT_PO_CONTROL_VERCEL_v2.9.4_LEGACY_BATCH_ARCHIVE.zip`.
 
 ## Jika versi lama sudah terpasang
 
-1. Extract ZIP v2.9.3. Paket ini sudah termasuk PDF recap order dan PDF keuangan berdasarkan rentang tanggal.
+1. Extract ZIP v2.9.4. Paket ini sudah termasuk arsip order lama yang dipisah per batch berdasarkan warna di tab `Shipment`.
 2. Upload seluruh isi folder hasil extract ke repository GitHub yang sama.
 3. GitHub otomatis menandai file lama sebagai **changed**. Tidak ada tombol izin replace khusus.
 4. Klik **Commit changes** dan tunggu Vercel selesai deploy.
-5. Di project Apps Script `BQQT PO CMS BRIDGE`, ganti seluruh isi `Code.gs` dengan versi v2.9.3.
-6. Ganti juga isi `appsscript.json` memakai file dari paket v2.9.3. Bagian ini wajib karena izin trigger ada di manifest.
+5. Di project Apps Script `BQQT PO CMS BRIDGE`, ganti seluruh isi `Code.gs` dengan versi v2.9.4. Langkah ini wajib karena pembaca warna batch berada di Apps Script.
+6. `appsscript.json` tidak berubah dari v2.9.3. Kalau manifest notifikasi sebelumnya sudah terpasang, tidak perlu diganti lagi.
 7. Klik Save.
 8. Di bagian atas editor, pilih fungsi **BQQT_AUTHORIZE_NOTIFICATIONS**.
 9. Klik **Run**.
@@ -45,9 +45,21 @@ Yang perlu disiapkan:
 
 Artinya izin trigger belum disetujui oleh akun pemilik Apps Script. Ulangi langkah 6–13 di atas. Jangan menjalankan fungsi `doGet` atau `onOrderFormSubmit_` secara manual.
 
+### Cek arsip Batch 1–3
+
+1. Pastikan link **Sheet V1 — Batch 1–3** masih terdaftar di menu **Pengaturan**.
+2. Klik **Sync**.
+3. Buka **Order & Shipment**.
+4. Urutannya otomatis: batch terbaru, Batch 4, Batch 3 Susulan, Batch 3, Batch 2, lalu Batch 1.
+5. Data lama hanya dibaca. Koreksi dari CMS disimpan terpisah di Master.
+
+Panduan warna yang dipakai CMS: kuning = Batch 1, oranye = Batch 2, oranye muda = Batch 3, dan biru muda = Batch 3 Susulan.
+
+Hasil audit XLS yang dipakai untuk pengecekan: Batch 1 = 2 order / 2 item, Batch 2 = 9 order / 14 item, Batch 3 = 24 order / 38 item, dan Batch 3 Susulan = 9 order / 14 item. Totalnya 44 order / 68 item.
+
 ### Cara pakai PDF recap
 
-1. Buka **Order & Shipment** lalu klik **Recap order PDF** untuk mengunduh rekap order batch aktif.
+1. Buka **Order & Shipment** lalu klik **Recap Batch** untuk mengunduh rekap order batch aktif.
 2. Buka **Keuangan**.
 3. Pilih **Semua**, **Historis 1–3**, atau batch yang mau dicek.
 4. Isi tanggal **Mulai** dan **Sampai**. Kalau cuma satu hari, isi kedua tanggal dengan tanggal yang sama.
@@ -59,7 +71,7 @@ Download PDF hanya membaca snapshot CMS. Sheet lama tidak ditulis atau diubah.
 
 ## Jika memasang dari nol
 
-Ikuti semua bagian panduan mulai dari **BAGIAN 1**. Langkah update di atas hanya untuk pengguna v2.2.
+Ikuti semua bagian panduan mulai dari **BAGIAN 1**. Bagian update di atas dipakai kalau CMS versi sebelumnya sudah terpasang.
 
 ---
 
@@ -124,7 +136,7 @@ Jangan mengedit Apps Script shipping yang sudah fix.
 2. Klik **New deployment**.
 3. Klik ikon roda gigi kecil.
 4. Pilih **Web app**.
-5. Description: `BQQT PO CMS v2.9.3`.
+5. Description: `BQQT PO CMS v2.9.4`.
 6. Execute as: **Me**.
 7. Who has access: **Anyone**.
 8. Klik **Deploy**.

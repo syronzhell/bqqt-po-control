@@ -62,7 +62,7 @@ export async function POST(request: Request) {
     return new NextResponse(pdf, {
       headers: {
         "Content-Type": "application/pdf",
-        "Content-Disposition": `attachment; filename="BQQT-label-batch-${batch}.pdf"`,
+        "Content-Disposition": `attachment; filename="BQQT-label-terpilih.pdf"`,
         "Cache-Control": "private, no-store",
       },
     });

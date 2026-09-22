@@ -1,5 +1,5 @@
 /**
- * BQQT PO CONTROL v2.9.3 — PDF order recap and dated finance correction reports.
+ * BQQT PO CONTROL v2.9.4 — legacy batches separated safely by Shipment row colors.
  *
  * SAFETY CONTRACT
  * - V1 and Batch 4 are READ ONLY.
@@ -34,7 +34,7 @@ var TABLES = {
 };
 
 function doGet() {
-  return json_({ ok: true, service: "BQQT PO CONTROL v2.9.3", status: "ready", safety: "legacy-read-only" });
+  return json_({ ok: true, service: "BQQT PO CONTROL v2.9.4", status: "ready", safety: "legacy-read-only" });
 }
 
 function doPost(e) {
@@ -119,18 +119,18 @@ function snapshot_(options) {
   var force = options && options.force === true;
   var cache = CacheService.getScriptCache();
   if (!force) {
-    var cached = cache.get("SNAPSHOT_V29");
+    var cached = cache.get("SNAPSHOT_V294");
     if (cached) { try { return JSON.parse(cached); } catch (ignore) {} }
   }
   var snapshotLock = LockService.getScriptLock();
   if (!snapshotLock.tryLock(8000)) {
-    var waitingCache = cache.get("SNAPSHOT_V29");
+    var waitingCache = cache.get("SNAPSHOT_V294");
     if (waitingCache) { try { return JSON.parse(waitingCache); } catch (ignoreWaiting) {} }
     throw new Error("Sinkronisasi sedang dipakai perangkat lain. Tekan Coba lagi.");
   }
   try {
     if (!force) {
-      var rechecked = cache.get("SNAPSHOT_V29");
+      var rechecked = cache.get("SNAPSHOT_V294");
       if (rechecked) { try { return JSON.parse(rechecked); } catch (ignoreRecheck) {} }
     }
     var props = PropertiesService.getScriptProperties();
@@ -145,9 +145,11 @@ function snapshot_(options) {
   for (var i = 0; i < batches.length; i++) if (batches[i].status === "ACTIVE" && Number(batches[i].number)) active = Number(batches[i].number);
 
   var legacyBatch4Orders = applyOrderOverrides_(master, readLegacyOrders_(b4SheetId, 4));
+  var legacyHistoryOrders = applyOrderOverrides_(master, readLegacyHistoryOrders_(props.getProperty(CFG.V1_ID)));
   var masterStats = readMasterOrderStats_(master);
   var orders = readMasterOrders_(master, active);
   if (active === 4) orders = legacyBatch4Orders.concat(orders);
+  var allOrders = legacyHistoryOrders.concat(legacyBatch4Orders, readMasterOrders_(master, "ALL"));
   var products = readProducts_(master, active);
   if (active === 4 && !products.length) products = productsFromOrders_(orders, active);
   var recap = recapOrders_(orders);
@@ -169,14 +171,14 @@ function snapshot_(options) {
 
   var snapshot = {
     ok: true, mode: "live", generatedAt: new Date().toISOString(), activeBatch: active,
-    batches: batches, orders: orders, products: products, recap: recap,
+    batches: batches, orders: orders, ordersAll: allOrders, products: products, recap: recap,
     finance: readFinance_(master, active),
     financeAll: readFinance_(master, "ALL"),
     financeSettings: readFinanceSettings_(master),
     activity: readActivity_(master, 150),
     connection: { configured: true, masterIndexUrl: master.getUrl(), message: "Batch 4 hybrid aktif. Keuangan diisi manual di CMS.", legacyReadOnly: true, cutoverAt: props.getProperty(CFG.CUTOVER_AT) || "" }
   };
-    try { cache.put("SNAPSHOT_V29", JSON.stringify(snapshot), 45); } catch (cacheError) { console.warn("Snapshot cache dilewati: " + cacheError.message); }
+    try { cache.put("SNAPSHOT_V294", JSON.stringify(snapshot), 45); } catch (cacheError) { console.warn("Snapshot cache dilewati: " + cacheError.message); }
     return snapshot;
   } finally {
     try { if (snapshotLock.hasLock()) snapshotLock.releaseLock(); } catch (ignoreRelease) {}
@@ -186,7 +188,7 @@ function snapshot_(options) {
 function emptySnapshot_() {
   return {
     ok: true, mode: "live", generatedAt: new Date().toISOString(), activeBatch: 4,
-    batches: [], orders: [], products: [], recap: [],
+    batches: [], orders: [], ordersAll: [], products: [], recap: [],
     finance: { batch: 4, idrIncome: 0, idrExpense: 0, idrBalance: 0, usdGross: 0, paypalFee: 0, usdOut: 0, usdNet: 0, usdBalance: 0, usdHeld: 0, usdAvailable: 0, transactions: [] },
     financeAll: { batch: "ALL", idrIncome: 0, idrExpense: 0, idrBalance: 0, usdGross: 0, paypalFee: 0, usdOut: 0, usdNet: 0, usdBalance: 0, usdHeld: 0, usdAvailable: 0, transactions: [] },
     financeSettings: { usdIdrRate: 17000 },
@@ -316,11 +318,11 @@ function orderFiles_(payload) {
   for (var i = 0; i < requested.length && i < 60; i++) if (requested[i]) ids[String(requested[i])] = true;
   if (!Object.keys(ids).length) throw new Error("Pilih minimal satu order.");
 
-  var batchNo = Number(payload.batch || 4);
   var props = PropertiesService.getScriptProperties();
   var master = ensureMaster_();
-  var orders = readMasterOrders_(master, batchNo);
-  if (batchNo === 4) orders = applyOrderOverrides_(master, readLegacyOrders_(props.getProperty(CFG.B4_SHEET_ID), 4)).concat(orders);
+  var orders = applyOrderOverrides_(master, readLegacyHistoryOrders_(props.getProperty(CFG.V1_ID)))
+    .concat(applyOrderOverrides_(master, readLegacyOrders_(props.getProperty(CFG.B4_SHEET_ID), 4)))
+    .concat(readMasterOrders_(master, "ALL"));
 
   var files = [];
   for (var o = 0; o < orders.length; o++) {
@@ -751,7 +753,7 @@ function setBatchStatus_(payload) {
 }
 
 function logActivity_(master, type, title, detail, batchNo, referenceId, source) {
-  try { CacheService.getScriptCache().remove("SNAPSHOT_V29"); } catch (ignoreCache) {}
+  try { CacheService.getScriptCache().remove("SNAPSHOT_V294"); } catch (ignoreCache) {}
   var lock = LockService.getScriptLock();
   try {
     if (!lock.tryLock(5000)) return;
@@ -878,15 +880,16 @@ function seedBatch4Products_(master, form) {
 function readMasterOrders_(master, batchNo) {
   var orderValues = master.getSheetByName(TABLES.ORDERS.name).getDataRange().getDisplayValues();
   var itemValues = master.getSheetByName(TABLES.ITEMS.name).getDataRange().getDisplayValues();
+  var readAll = String(batchNo).toUpperCase() === "ALL";
   var itemsByOrder = {};
   for (var i = 1; i < itemValues.length; i++) {
-    if (Number(itemValues[i][2]) !== Number(batchNo)) continue;
+    if (!readAll && Number(itemValues[i][2]) !== Number(batchNo)) continue;
     if (!itemsByOrder[itemValues[i][1]]) itemsByOrder[itemValues[i][1]] = [];
     itemsByOrder[itemValues[i][1]].push({ id: itemValues[i][0], article: itemValues[i][3], size: itemValues[i][4], qty: Number(itemValues[i][5]) || 1, priceIdr: Number(itemValues[i][6]) || 0, priceUsd: Number(itemValues[i][7]) || 0, stockType: String(itemValues[i][8] || "PO").toUpperCase() === "READY_STOCK" ? "READY_STOCK" : "PO" });
   }
   var out = [];
   for (var r = 1; r < orderValues.length; r++) {
-    if (Number(orderValues[r][1]) !== Number(batchNo)) continue;
+    if (!readAll && Number(orderValues[r][1]) !== Number(batchNo)) continue;
     out.push(orderFromParts_(orderValues[r], itemsByOrder[orderValues[r][0]] || []));
   }
   return attachMasterProofLinks_(master, out);
@@ -992,6 +995,98 @@ function syncGeneratedResponses_(master) {
   }
 }
 
+function legacyBatchMetaFromBackgrounds_(backgrounds) {
+  var mapping = {
+    "#ffff00": { batch: 1, group: "1", label: "Batch 1", color: "#ffff00" },
+    "#ff9900": { batch: 2, group: "2", label: "Batch 2", color: "#ff9900" },
+    "#fce5cd": { batch: 3, group: "3", label: "Batch 3", color: "#fce5cd" },
+    "#00ffff": { batch: 3, group: "3S", label: "Batch 3 Susulan", color: "#00ffff" }
+  };
+  var counts = {};
+  for (var i = 0; i < (backgrounds || []).length; i++) {
+    var color = String(backgrounds[i] || "").toLowerCase();
+    if (!mapping[color]) continue;
+    counts[color] = (counts[color] || 0) + 1;
+  }
+  var selected = "";
+  var max = 0;
+  for (var key in counts) if (counts[key] > max) { selected = key; max = counts[key]; }
+  return selected ? mapping[selected] : null;
+}
+
+function readLegacyHistoryOrders_(sheetId) {
+  if (!sheetId) return [];
+  var cache = CacheService.getScriptCache();
+  var cacheKey = "HISTORY_ORDERS_V294_" + String(sheetId).slice(-16);
+  var cached = cache.get(cacheKey);
+  if (cached) { try { return JSON.parse(cached); } catch (ignoreCachedHistory) {} }
+  try {
+    var book = SpreadsheetApp.openById(sheetId);
+    var response = book.getSheetByName("Form responses 1") || findResponseSheet_(book);
+    var shipment = book.getSheetByName("Shipment");
+    if (!shipment || shipment.getLastRow() < 4) return [];
+
+    var responseRows = response && response.getLastRow() >= 2 ? response.getDataRange().getDisplayValues() : [];
+    var responseMap = responseRows.length ? headerMapFromRow_(responseRows[0]) : {};
+    var shipmentRows = Math.max(1, shipment.getLastRow() - 3);
+    var autoCount = responseRows.length > 1 ? Math.min(responseRows.length - 1, shipmentRows) : shipmentRows;
+    var auto = shipment.getRange(4, 2, autoCount, 12).getDisplayValues();
+    var autoBackgrounds = shipment.getRange(4, 2, autoCount, 12).getBackgrounds();
+    var autoLabelLinks = shipment.getRange(4, 13, autoCount, 1).getRichTextValues();
+    var orders = [];
+
+    for (var a = 0; a < auto.length; a++) {
+      var meta = legacyBatchMetaFromBackgrounds_(autoBackgrounds[a]);
+      if (!meta) continue;
+      var sourceRow = responseRows[a + 1] || [];
+      var name = valueByHeaders_(sourceRow, responseMap, ["full name", "nama lengkap"]) || auto[a][0];
+      if (!name) continue;
+      var articleText = valueByHeaders_(sourceRow, responseMap, ["article", "artikel"]) || auto[a][6];
+      var articles = splitArticles_(articleText);
+      var size = valueByHeaders_(sourceRow, responseMap, ["size", "ukuran"]) || auto[a][7];
+      var qty = Math.max(1, Number(valueByHeaders_(sourceRow, responseMap, ["quantity", "qty", "jumlah"])) || Number(auto[a][10]) || Number(auto[a][5]) || 1);
+      var items = [];
+      for (var ai = 0; ai < articles.length; ai++) items.push({ id: "", article: articles[ai], size: size, qty: articles.length === 1 ? qty : 1, priceIdr: 0, priceUsd: 0, stockType: "PO" });
+      orders.push(legacyOrder_("LEGACY-B" + meta.group + "-F-" + (a + 2), meta.batch, "FORM", a + 2, {
+        batchLabel: meta.label, batchGroup: meta.group, createdAt: valueByHeaders_(sourceRow, responseMap, ["timestamp"]),
+        name: name, email: valueByHeaders_(sourceRow, responseMap, ["email"]) || auto[a][4],
+        phone: valueByHeaders_(sourceRow, responseMap, ["whatsapp / phone number", "phone number"]) || auto[a][2],
+        country: valueByHeaders_(sourceRow, responseMap, ["country", "negara"]) || auto[a][3],
+        address: valueByHeaders_(sourceRow, responseMap, ["full shipping address", "address", "alamat"]) || auto[a][1],
+        note: valueByHeaders_(sourceRow, responseMap, ["notes with ig usermane", "notes with ig username", "notes"]),
+        shipmentNote: auto[a][9] || "",
+        proofUrl: firstUrl_(valueByHeaders_(sourceRow, responseMap, ["upload proof of payment", "proof of payment", "upload bukti pembayaran", "bukti pembayaran"])),
+        labelUrl: richTextLink_(autoLabelLinks[a][0], auto[a][11]), items: items
+      }));
+    }
+
+    var manual = shipment.getRange(4, 16, shipmentRows, 12).getDisplayValues();
+    var manualBackgrounds = shipment.getRange(4, 16, shipmentRows, 12).getBackgrounds();
+    var manualLabelLinks = shipment.getRange(4, 27, shipmentRows, 1).getRichTextValues();
+    for (var m = 0; m < manual.length; m++) {
+      var x = manual[m];
+      if (!x[1] && !x[7]) continue;
+      var manualMeta = legacyBatchMetaFromBackgrounds_(manualBackgrounds[m]);
+      if (!manualMeta) continue;
+      var manualArticles = splitArticles_(x[7] || "Manual item");
+      var manualQty = Math.max(1, Number(x[6]) || manualArticles.length || 1);
+      var manualItems = [];
+      for (var mi = 0; mi < manualArticles.length; mi++) manualItems.push({ id: "", article: manualArticles[mi], size: x[8] || "", qty: manualArticles.length === 1 ? manualQty : 1, priceIdr: 0, priceUsd: 0, stockType: "PO" });
+      orders.push(legacyOrder_("LEGACY-B" + manualMeta.group + "-M-" + (m + 4), manualMeta.batch, "MANUAL LAMA", m + 4, {
+        batchLabel: manualMeta.label, batchGroup: manualMeta.group, name: x[1] || "Manual order", address: x[2], phone: x[3],
+        country: x[4], email: x[5], note: "", shipmentNote: x[10] || "", items: manualItems,
+        labelUrl: richTextLink_(manualLabelLinks[m][0], x[11])
+      }));
+    }
+
+    try { cache.put(cacheKey, JSON.stringify(orders), 900); } catch (ignoreHistoryCache) {}
+    return orders;
+  } catch (error) {
+    console.warn("Riwayat batch lama gagal dibaca: " + error.message);
+    return [];
+  }
+}
+
 function readLegacyOrders_(sheetId, batchNo) {
   if (!sheetId) return [];
   var book = SpreadsheetApp.openById(sheetId);
@@ -1057,7 +1152,7 @@ function readLegacyOrders_(sheetId, batchNo) {
 
 function legacyOrder_(id, batchNo, source, row, data) {
   return {
-    id: id, batch: batchNo, source: source, row: row, sourceKey: id, createdAt: "", name: data.name || "", email: data.email || "",
+    id: id, batch: batchNo, batchLabel: data.batchLabel || ("Batch " + batchNo), batchGroup: data.batchGroup || String(batchNo), source: source, row: row, sourceKey: id, createdAt: data.createdAt || "", name: data.name || "", email: data.email || "",
     phone: data.phone || "", country: data.country || "", address: data.address || "", note: data.note || "", shipmentNote: data.shipmentNote || "", shipping: "pending",
     legacyLocked: true, items: data.items || [], article: (data.items || []).map(function (item) { return item.article; }).join(", "),
     size: (data.items || []).map(function (item) { return item.size; }).join(", "), qty: sumItemQty_(data.items || []),
@@ -1067,38 +1162,11 @@ function legacyOrder_(id, batchNo, source, row, data) {
 
 function readLegacyHistoryStats_(sheetId) {
   if (!sheetId) return { orders: 0, items: 0 };
-  var cache = CacheService.getScriptCache();
-  var key = "HISTORY_STATS_" + String(sheetId).slice(-18);
-  var cached = cache.get(key);
-  if (cached) { try { return JSON.parse(cached); } catch (ignore) {} }
   try {
-    var book = SpreadsheetApp.openById(sheetId);
+    var orders = readLegacyHistoryOrders_(sheetId);
     var stats = { orders: 0, items: 0 };
-    var response = book.getSheetByName("Form responses 1") || findResponseSheet_(book);
-    if (response && response.getLastRow() >= 2) {
-      var rows = response.getDataRange().getDisplayValues();
-      var map = headerMapFromRow_(rows[0]);
-      for (var r = 1; r < rows.length; r++) {
-        if (!valueByHeaders_(rows[r], map, ["full name", "nama lengkap"])) continue;
-        var articles = splitArticles_(valueByHeaders_(rows[r], map, ["article", "artikel"]));
-        var qty = Math.max(1, Number(valueByHeaders_(rows[r], map, ["quantity", "qty", "jumlah"])) || 1);
-        stats.orders += 1;
-        stats.items += articles.length === 1 ? qty : articles.length;
-      }
-    }
-    var shipment = book.getSheetByName("Shipment");
-    if (shipment && shipment.getLastRow() >= 4) {
-      var shipmentRows = Math.max(1, shipment.getLastRow() - 3);
-      var manual = shipment.getRange(4, 16, shipmentRows, 12).getDisplayValues();
-      for (var m = 0; m < manual.length; m++) {
-        if (!manual[m][1] && !manual[m][7]) continue;
-        var manualArticles = splitArticles_(manual[m][7] || "Manual item");
-        var manualQty = Math.max(1, Number(manual[m][6]) || manualArticles.length || 1);
-        stats.orders += 1;
-        stats.items += manualArticles.length === 1 ? manualQty : manualArticles.length;
-      }
-    }
-    cache.put(key, JSON.stringify(stats), 21600);
+    stats.orders = orders.length;
+    stats.items = countItems_(orders);
     return stats;
   } catch (error) {
     console.warn("Riwayat 1–3 gagal dibaca: " + error.message);

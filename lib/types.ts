@@ -47,6 +47,8 @@ export type Product = {
 export type Order = {
   id: string;
   batch: number;
+  batchLabel?: string;
+  batchGroup?: string;
   source: "FORM" | "MANUAL" | "MANUAL LAMA";
   row?: number;
   sourceKey?: string;
@@ -125,6 +127,7 @@ export type Snapshot = {
   activeBatch: number;
   batches: Batch[];
   orders: Order[];
+  ordersAll?: Order[];
   products: Product[];
   recap: RecapItem[];
   finance: FinanceSummary;

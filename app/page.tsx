@@ -430,6 +430,13 @@ function ActivityLog({ data }: { data: Snapshot }) {
   </>;
 }
 
+function orderBatchLabel(order: Order) { return order.batchLabel || `Batch ${order.batch}`; }
+function orderBatchGroup(order: Order) { return order.batchGroup || String(order.batch); }
+function orderBatchRank(order: Order) { return orderBatchGroup(order) === "3S" ? 3.5 : Number(order.batch) || 0; }
+function orderBatchColor(group: string) {
+  return ({ "1": "#ffff00", "2": "#ff9900", "3": "#fce5cd", "3S": "#00ffff" } as Record<string, string>)[group] || "#eaff00";
+}
+
 function Orders({ data, setData, flash }: { data: Snapshot; setData: (data: Snapshot) => void; flash: (message: string) => void }) {
   const [query, setQuery] = useState("");
   const [source, setSource] = useState("ALL");
@@ -437,27 +444,44 @@ function Orders({ data, setData, flash }: { data: Snapshot; setData: (data: Snap
   const [preview, setPreview] = useState<{ order: Order; kind: "proof" | "label" } | null>(null);
   const [checked, setChecked] = useState<string[]>([]);
   const [downloading, setDownloading] = useState(false);
-  const filtered = useMemo(() => data.orders.filter((order) => (source === "ALL" || (source === "FORM" ? order.source === "FORM" : order.source !== "FORM")) && `${order.name} ${order.email} ${order.article} ${order.country} ${order.note || ""} ${order.shipmentNote || ""} ${order.items.map((item) => item.stockType || "PO").join(" ")}`.toLowerCase().includes(query.toLowerCase())), [data.orders, query, source]);
+  const allOrders = data.ordersAll?.length ? data.ordersAll : data.orders;
+  const filtered = useMemo(() => allOrders.filter((order) => (source === "ALL" || (source === "FORM" ? order.source === "FORM" : order.source !== "FORM")) && `${order.name} ${order.email} ${order.article} ${order.country} ${order.note || ""} ${order.shipmentNote || ""} ${orderBatchLabel(order)} ${order.items.map((item) => item.stockType || "PO").join(" ")}`.toLowerCase().includes(query.toLowerCase())), [allOrders, query, source]);
+  const groups = useMemo(() => {
+    const grouped = new Map<string, { key: string; label: string; rank: number; color: string; orders: Order[] }>();
+    for (const order of filtered) {
+      const key = orderBatchGroup(order);
+      if (!grouped.has(key)) grouped.set(key, { key, label: orderBatchLabel(order), rank: orderBatchRank(order), color: orderBatchColor(key), orders: [] });
+      grouped.get(key)!.orders.push(order);
+    }
+    return Array.from(grouped.values()).sort((a, b) => b.rank - a.rank);
+  }, [filtered]);
   const labelOrders = data.orders.filter((order) => order.labelUrl);
   const filteredLabelIds = filtered.filter((order) => order.labelUrl).map((order) => order.id);
   const allFilteredChecked = filteredLabelIds.length > 0 && filteredLabelIds.every((id) => checked.includes(id));
   async function save(order: Order) {
     const normalized = { ...order, article: order.items.map((item) => item.article).join(", "), size: order.items.map((item) => item.size).join(", "), qty: order.items.reduce((sum, item) => sum + Number(item.qty || 0), 0) };
     const result = await cms("updateOrder", { order: normalized });
-    const saved = { ...normalized, id: result.orderId || normalized.id };
-    const exists = data.orders.some((item) => item.id === order.id);
-    setData({ ...data, orders: exists ? data.orders.map((item) => item.id === order.id ? saved : item) : [saved, ...data.orders] });
+    const saved = { ...normalized, id: result.orderId || normalized.id, batchLabel: normalized.batchLabel || `Batch ${normalized.batch}`, batchGroup: normalized.batchGroup || String(normalized.batch) };
+    const activeExists = data.orders.some((item) => item.id === order.id);
+    const orders = activeExists ? data.orders.map((item) => item.id === order.id ? saved : item) : order.legacyLocked ? data.orders : [saved, ...data.orders];
+    const existingAll = data.ordersAll || data.orders;
+    const allExists = existingAll.some((item) => item.id === order.id);
+    const ordersAll = allExists ? existingAll.map((item) => item.id === order.id ? saved : item) : [saved, ...existingAll];
+    setData({ ...data, orders, ordersAll });
     setSelected(null); flash(data.mode === "demo" ? "Tersimpan di preview. Hubungkan Google untuk data asli." : result.message || "Order tersimpan di Master.");
   }
   function createManual() {
     const first = data.products[0];
-    setSelected({ id: `NEW-${Date.now()}`, batch: data.activeBatch, source: "MANUAL", name: "", email: "", phone: "", address: "", country: "", article: first?.article || "", size: first?.sizes[0] || "M", qty: 1, shipping: "pending", note: "", shipmentNote: "", legacyLocked: false, items: [{ article: first?.article || "", size: first?.sizes[0] || "M", qty: 1, stockType: "PO" }] });
+    setSelected({ id: `NEW-${Date.now()}`, batch: data.activeBatch, batchLabel: `Batch ${data.activeBatch}`, batchGroup: String(data.activeBatch), source: "MANUAL", name: "", email: "", phone: "", address: "", country: "", article: first?.article || "", size: first?.sizes[0] || "M", qty: 1, shipping: "pending", note: "", shipmentNote: "", legacyLocked: false, items: [{ article: first?.article || "", size: first?.sizes[0] || "M", qty: 1, stockType: "PO" }] });
   }
   function toggleAllFiltered() {
     if (allFilteredChecked) setChecked(checked.filter((id) => !filteredLabelIds.includes(id)));
     else setChecked(Array.from(new Set([...checked, ...filteredLabelIds])));
   }
   function toggleOne(id: string) { setChecked(checked.includes(id) ? checked.filter((item) => item !== id) : [...checked, id]); }
+  function toggleGroup(ids: string[]) {
+    setChecked(ids.every((id) => checked.includes(id)) ? checked.filter((id) => !ids.includes(id)) : Array.from(new Set([...checked, ...ids])));
+  }
   async function downloadLabels(orderIds: string[]) {
     if (!orderIds.length) return flash("Pilih minimal satu order yang sudah punya label.");
     setDownloading(true);
@@ -466,24 +490,33 @@ function Orders({ data, setData, flash }: { data: Snapshot; setData: (data: Snap
       if (!response.ok) { const error = await response.json().catch(() => ({})); throw new Error(error.message || "PDF label gagal dibuat."); }
       const blob = await response.blob();
       const url = URL.createObjectURL(blob);
-      const anchor = document.createElement("a"); anchor.href = url; anchor.download = `BQQT-label-batch-${data.activeBatch}.pdf`; anchor.click();
+      const anchor = document.createElement("a"); anchor.href = url; anchor.download = `BQQT-label-order.pdf`; anchor.click();
       window.setTimeout(() => URL.revokeObjectURL(url), 1500);
       flash(`${orderIds.length} label digabung menjadi satu PDF.`);
     } catch (error) { flash(error instanceof Error ? error.message : "Download label gagal."); }
     finally { setDownloading(false); }
   }
   return <>
-    <PageTitle kicker="ORDER & SHIPMENT" title={`Batch ${data.activeBatch}: ${data.orders.length} order.`} copy="Preview bukti dan label sekarang tetap di dalam CMS. Label bisa digabung menjadi satu PDF." actions={<><a className="button outline" href={`/api/reports?type=orders&batch=${data.activeBatch}`}><Icon name="download"/>Recap order PDF</a><button className="button outline" disabled={!checked.length || downloading} onClick={() => downloadLabels(checked)}><Icon name="download"/>{downloading ? "Menyiapkan…" : `Download terpilih (${checked.length})`}</button><button className="button outline" disabled={!labelOrders.length || downloading} onClick={() => downloadLabels(labelOrders.map((order) => order.id))}><Icon name="download"/>Download semua</button><button className="button primary" onClick={createManual}><Icon name="plus"/>Input manual</button></>}/>
-    <section className="panel table-panel"><div className="table-toolbar"><div className="search-box"><Icon name="search"/><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Cari nama, artikel, note…"/></div><div className="segmented"><button className={source === "ALL" ? "active" : ""} onClick={() => setSource("ALL")}>Semua</button><button className={source === "FORM" ? "active" : ""} onClick={() => setSource("FORM")}>Form</button><button className={source === "MANUAL" ? "active" : ""} onClick={() => setSource("MANUAL")}>Manual</button></div></div><div className="table-scroll"><table><thead><tr><th className="check-column"><input type="checkbox" checked={allFilteredChecked} onChange={toggleAllFiltered} aria-label="Pilih semua label yang terlihat"/></th><th>Buyer</th><th>Sumber</th><th>Negara</th><th>Artikel</th><th>Size</th><th>Qty</th><th>Note Shipment</th><th>Bukti TF</th><th>Label</th><th></th></tr></thead><tbody>{filtered.map((order) => <tr key={order.id}><td className="check-column"><input type="checkbox" disabled={!order.labelUrl} checked={checked.includes(order.id)} onChange={() => toggleOne(order.id)} aria-label={`Pilih label ${order.name}`}/></td><td><b>{order.name}</b><span>{order.email}</span></td><td><span className={`source-pill ${order.source === "FORM" ? "auto" : "manual"}`}>{order.source}</span>{order.hasOverride ? <span className="locked-text">KOREKSI CMS</span> : order.legacyLocked && <span className="locked-text">SUMBER LAMA</span>}</td><td>{order.country}</td><td className="article-cell">{order.items.map((item, index) => <span className="item-line" key={`${item.article}-${item.size}-${index}`}>{item.qty}× {item.article}{item.stockType === "READY_STOCK" && <small className="item-type-pill">READY</small>}</span>)}</td><td>{order.items.map((item, index) => <b className="item-line" key={`${item.article}-${item.size}-${index}`}>{item.size || "—"}</b>)}</td><td>{order.qty}</td><td className="shipment-note-cell">{order.shipmentNote ? <span>{order.shipmentNote}</span> : "—"}</td><td>{order.proofUrl ? <button className="proof-link" onClick={() => setPreview({ order, kind: "proof" })}><Icon name="external"/>Cek</button> : "—"}</td><td>{order.labelUrl ? <button className="table-link button-link" onClick={() => setPreview({ order, kind: "label" })}>Cek label</button> : "—"}</td><td><button className="icon-button" onClick={() => setSelected(order)} aria-label={`${order.legacyLocked ? "Koreksi" : "Edit"} ${order.name}`}><Icon name="edit"/></button></td></tr>)}</tbody></table></div>{filtered.length === 0 && <div className="empty-state">Tidak ada order yang cocok.</div>}</section>
+    <PageTitle kicker="ORDER & SHIPMENT" title={`Semua order: ${allOrders.length} order.`} copy="" actions={<><a className="button outline" href={`/api/reports?type=orders&batch=${data.activeBatch}`}><Icon name="download"/>Recap Batch {data.activeBatch}</a><button className="button outline" disabled={!checked.length || downloading} onClick={() => downloadLabels(checked)}><Icon name="download"/>{downloading ? "Menyiapkan…" : `Download terpilih (${checked.length})`}</button><button className="button outline" disabled={!labelOrders.length || downloading} onClick={() => downloadLabels(labelOrders.map((order) => order.id))}><Icon name="download"/>Label Batch {data.activeBatch}</button><button className="button primary" onClick={createManual}><Icon name="plus"/>Input manual</button></>}/>
+    <section className="panel order-filter-panel"><div className="table-toolbar"><div className="search-box"><Icon name="search"/><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Cari nama, artikel, batch, note…"/></div><div className="segmented"><button className={source === "ALL" ? "active" : ""} onClick={() => setSource("ALL")}>Semua</button><button className={source === "FORM" ? "active" : ""} onClick={() => setSource("FORM")}>Form</button><button className={source === "MANUAL" ? "active" : ""} onClick={() => setSource("MANUAL")}>Manual</button></div><label className="select-visible"><input type="checkbox" checked={allFilteredChecked} onChange={toggleAllFiltered}/>Pilih label terlihat</label></div></section>
+    <div className="order-batch-stack">{groups.map((group) => <OrderBatchTable key={group.key} group={group} checked={checked} onToggle={toggleOne} onToggleGroup={toggleGroup} onPreview={(order, kind) => setPreview({ order, kind })} onEdit={setSelected}/>)}</div>
+    {filtered.length === 0 && <div className="panel empty-state">Tidak ada order yang cocok.</div>}
     {selected && <OrderEditor order={selected} products={data.products} onClose={() => setSelected(null)} onSave={save}/>} 
     {preview && <FilePreviewModal order={preview.order} kind={preview.kind} onClose={() => setPreview(null)}/>} 
   </>;
 }
 
+function OrderBatchTable({ group, checked, onToggle, onToggleGroup, onPreview, onEdit }: { group: { key: string; label: string; rank: number; color: string; orders: Order[] }; checked: string[]; onToggle: (id: string) => void; onToggleGroup: (ids: string[]) => void; onPreview: (order: Order, kind: "proof" | "label") => void; onEdit: (order: Order) => void }) {
+  const labelIds = group.orders.filter((order) => order.labelUrl).map((order) => order.id);
+  const itemCount = group.orders.reduce((sum, order) => sum + Number(order.qty || 0), 0);
+  const groupChecked = labelIds.length > 0 && labelIds.every((id) => checked.includes(id));
+  return <section className="panel table-panel order-batch-panel"><div className="order-batch-head"><div><span className="batch-tag" style={{ background: group.color }}>{group.label}</span><b>{group.orders.length} order</b><span>{itemCount} item</span></div>{labelIds.length > 0 && <label><input type="checkbox" checked={groupChecked} onChange={() => onToggleGroup(labelIds)}/>Pilih label batch</label>}</div><div className="table-scroll"><table><thead><tr><th className="check-column"></th><th>Buyer</th><th>Sumber</th><th>Negara</th><th>Artikel</th><th>Size</th><th>Qty</th><th>Note Shipment</th><th>Bukti TF</th><th>Label</th><th></th></tr></thead><tbody>{group.orders.map((order) => <tr key={order.id}><td className="check-column"><input type="checkbox" disabled={!order.labelUrl} checked={checked.includes(order.id)} onChange={() => onToggle(order.id)} aria-label={`Pilih label ${order.name}`}/></td><td><b>{order.name}</b><span>{order.email}</span></td><td><span className="row-batch-tag" style={{ borderColor: group.color }}>{orderBatchLabel(order)}</span><span className={`source-pill ${order.source === "FORM" ? "auto" : "manual"}`}>{order.source}</span>{order.hasOverride ? <span className="locked-text">KOREKSI CMS</span> : order.legacyLocked && <span className="locked-text">SUMBER LAMA</span>}</td><td>{order.country}</td><td className="article-cell">{order.items.map((item, index) => <span className="item-line" key={`${item.article}-${item.size}-${index}`}>{item.qty}× {item.article}{item.stockType === "READY_STOCK" && <small className="item-type-pill">READY</small>}</span>)}</td><td>{order.items.map((item, index) => <b className="item-line" key={`${item.article}-${item.size}-${index}`}>{item.size || "—"}</b>)}</td><td>{order.qty}</td><td className="shipment-note-cell">{order.shipmentNote ? <span>{order.shipmentNote}</span> : "—"}</td><td>{order.proofUrl ? <button className="proof-link" onClick={() => onPreview(order, "proof")}><Icon name="external"/>Cek</button> : "—"}</td><td>{order.labelUrl ? <button className="table-link button-link" onClick={() => onPreview(order, "label")}>Cek label</button> : "—"}</td><td><button className="icon-button" onClick={() => onEdit(order)} aria-label={`${order.legacyLocked ? "Koreksi" : "Edit"} ${order.name}`}><Icon name="edit"/></button></td></tr>)}</tbody></table></div></section>;
+}
+
 function FilePreviewModal({ order, kind, onClose }: { order: Order; kind: "proof" | "label"; onClose: () => void }) {
   const query = `orderId=${encodeURIComponent(order.id)}&batch=${order.batch}&kind=${kind}`;
   const title = kind === "proof" ? "Bukti transfer" : "Label pengiriman";
-  return <div className="modal-backdrop file-modal-backdrop" onMouseDown={onClose}><section className="file-modal" onMouseDown={(event) => event.stopPropagation()}><div className="drawer-head"><div><span className="kicker">FILE PREVIEW / BATCH {order.batch}</span><h2>{title} — {order.name}</h2></div><button type="button" className="icon-button" onClick={onClose}><Icon name="close"/></button></div><div className="file-preview-frame"><iframe src={`/api/order-files?${query}`} title={`${title} ${order.name}`}/></div><div className="drawer-actions"><button type="button" className="button ghost" onClick={onClose}>Tutup</button><a className="button primary" href={`/api/order-files?${query}&download=1`}><Icon name="download"/>Download {kind === "proof" ? "bukti" : "label"}</a></div></section></div>;
+  return <div className="modal-backdrop file-modal-backdrop" onMouseDown={onClose}><section className="file-modal" onMouseDown={(event) => event.stopPropagation()}><div className="drawer-head"><div><span className="kicker">FILE PREVIEW / {orderBatchLabel(order).toUpperCase()}</span><h2>{title} — {order.name}</h2></div><button type="button" className="icon-button" onClick={onClose}><Icon name="close"/></button></div><div className="file-preview-frame"><iframe src={`/api/order-files?${query}`} title={`${title} ${order.name}`}/></div><div className="drawer-actions"><button type="button" className="button ghost" onClick={onClose}>Tutup</button><a className="button primary" href={`/api/order-files?${query}&download=1`}><Icon name="download"/>Download {kind === "proof" ? "bukti" : "label"}</a></div></section></div>;
 }
 
 function OrderEditor({ order, products, onClose, onSave }: { order: Order; products: Product[]; onClose: () => void; onSave: (order: Order) => Promise<void> }) {

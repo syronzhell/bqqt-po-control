@@ -97,7 +97,7 @@ test("proof and shipping labels use authenticated popup downloads", () => {
   const code = read("google-apps-script/Code.gs");
   assert.match(page, /function FilePreviewModal/);
   assert.match(page, /Download terpilih/);
-  assert.match(page, /Download semua/);
+  assert.match(page, /Label Batch/);
   assert.match(page, /\/api\/order-files/);
   assert.match(route, /PDFDocument/);
   assert.match(route, /mergeLabels/);
@@ -197,7 +197,7 @@ test("order and finance recap PDFs are authenticated and date-filtered", () => {
   assert.match(route, /async function financeReport/);
   assert.match(route, /KOREKSI CMS/);
   assert.match(route, /Content-Type.*application\/pdf/);
-  assert.match(page, /Recap order PDF/);
+  assert.match(page, /Recap Batch/);
   assert.match(page, /financeDateKey/);
   assert.match(page, /type="date"/);
   assert.match(page, /Recap PDF/);
@@ -216,6 +216,24 @@ test("shipment notes stay separate from Form notes and work for every order sour
   assert.match(page, /Note Shipment \(manual\)/);
   assert.match(page, /field\("shipmentNote"/);
   assert.match(page, /<th>Note Shipment<\/th>/);
+});
+
+test("legacy V1 orders are grouped by Shipment colors and sorted newest first", () => {
+  const code = read("google-apps-script/Code.gs");
+  const page = read("app/page.tsx");
+  const types = read("lib/types.ts");
+  assert.match(code, /function readLegacyHistoryOrders_/);
+  assert.match(code, /getBackgrounds\(\)/);
+  assert.match(code, /"#ffff00": \{ batch: 1, group: "1", label: "Batch 1"/);
+  assert.match(code, /"#ff9900": \{ batch: 2, group: "2", label: "Batch 2"/);
+  assert.match(code, /"#fce5cd": \{ batch: 3, group: "3", label: "Batch 3"/);
+  assert.match(code, /"#00ffff": \{ batch: 3, group: "3S", label: "Batch 3 Susulan"/);
+  assert.match(code, /ordersAll: allOrders/);
+  assert.match(page, /function OrderBatchTable/);
+  assert.match(page, /function orderBatchRank/);
+  assert.match(page, /sort\(\(a, b\) => b\.rank - a\.rank\)/);
+  assert.match(page, /row-batch-tag/);
+  assert.match(types, /ordersAll\?: Order\[\]/);
 });
 
 test("Buyer identities from source workbooks are not embedded", () => {

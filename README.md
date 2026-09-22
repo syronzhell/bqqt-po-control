@@ -1,4 +1,4 @@
-# BQQT PO Control v2.9.3
+# BQQT PO Control v2.9.4
 
 CMS pribadi untuk mengelola preorder kaos per batch di Vercel.
 
@@ -14,7 +14,8 @@ CMS pribadi untuk mengelola preorder kaos per batch di Vercel.
 ## Fitur
 
 - Dashboard batch, order, item, dan keuangan.
-- Arsip Batch 1–3 tetap gabungan.
+- Arsip lama dibaca dari V1 lalu dipisahkan otomatis berdasarkan warna baris Shipment: kuning Batch 1, oranye Batch 2, oranye muda Batch 3, dan biru muda Batch 3 Susulan.
+- Order & Shipment menampilkan tabel terpisah per batch, lengkap dengan tag batch kecil, dengan batch terbaru selalu paling atas.
 - Batch 4 langsung aktif dalam mode hybrid aman.
 - Koreksi order lama disimpan sebagai override tanpa mengubah sumber.
 - Input manual satu buyer dengan banyak artikel, size, dan quantity.
