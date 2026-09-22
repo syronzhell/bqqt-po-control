@@ -1,4 +1,4 @@
-# BQQT PO Control v2.9.5
+# BQQT PO Control v2.9.6
 
 CMS pribadi untuk mengelola preorder kaos per batch di Vercel.
 
@@ -28,6 +28,8 @@ CMS pribadi untuk mengelola preorder kaos per batch di Vercel.
 - Filter keuangan Semua, Historis 1–3, dan per batch.
 - Batch transaksi hasil import bisa dikoreksi dari dashboard.
 - Transaksi keuangan manual bisa dikoreksi dari dashboard.
+- Transaksi historis hasil import Batch 1–3 bisa diedit langsung dari PayPal Audit maupun ledger, termasuk dari HP.
+- Koreksi historis diberi tanda `KOREKSI CMS` di Master dan tidak ditimpa saat import lama dijalankan ulang.
 - Report keuangan lengkap: pendapatan, biaya produksi, operasional, refund, profit, modal, hutang, dan PayPal Audit.
 - Kurs USD ke IDR bisa diedit dari CMS dan disimpan di Master.
 - Bukti transfer buyer dibaca dari kolom `Upload Proof of Payment` tanpa mengubah Form Response.

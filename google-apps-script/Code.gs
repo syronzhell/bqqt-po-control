@@ -1,5 +1,5 @@
 /**
- * BQQT PO CONTROL v2.9.5 — mobile fast-load with deferred archive payloads.
+ * BQQT PO CONTROL v2.9.6 — editable and protected historical finance corrections.
  *
  * SAFETY CONTRACT
  * - V1 and Batch 4 are READ ONLY.
@@ -28,7 +28,7 @@ var TABLES = {
   ORDERS: { name: "CMS_ORDERS", headers: ["Order ID", "Batch No", "Source", "Source Key", "Created At", "Name", "Email", "Phone", "Country", "Address", "Note", "Shipping Status", "Shipment Note"] },
   ITEMS: { name: "CMS_ORDER_ITEMS", headers: ["Item ID", "Order ID", "Batch No", "Article", "Size", "Qty", "Price IDR", "Price USD", "Item Type"] },
   OVERRIDES: { name: "CMS_ORDER_OVERRIDES", headers: ["Legacy Order ID", "Batch No", "Name", "Email", "Phone", "Country", "Address", "Note", "Shipping Status", "Items JSON", "Updated At", "Shipment Note"] },
-  FINANCE: { name: "CMS_FINANCE", headers: ["Transaction ID", "Date", "Batch No", "Label", "Category", "Currency", "IDR In", "IDR Out", "USD Gross", "PayPal Fee", "USD Out", "USD Net", "PayPal Status", "Payment Method", "Order ID", "Note", "Created At"] },
+  FINANCE: { name: "CMS_FINANCE", headers: ["Transaction ID", "Date", "Batch No", "Label", "Category", "Currency", "IDR In", "IDR Out", "USD Gross", "PayPal Fee", "USD Out", "USD Net", "PayPal Status", "Payment Method", "Order ID", "Note", "Created At", "Corrected At"] },
   SETTINGS: { name: "CMS_SETTINGS", headers: ["Key", "Value", "Updated At"] },
   SOURCES: { name: "CMS_SOURCES", headers: ["Source", "File URL", "Access", "Purpose", "Registered At"] },
   PUSH: { name: "CMS_PUSH_SUBSCRIPTIONS", headers: ["Subscription ID", "Endpoint", "Keys JSON", "User Agent", "Active", "Created At", "Updated At"] },
@@ -36,7 +36,7 @@ var TABLES = {
 };
 
 function doGet() {
-  return json_({ ok: true, service: "BQQT PO CONTROL v2.9.5", status: "ready", safety: "legacy-read-only" });
+  return json_({ ok: true, service: "BQQT PO CONTROL v2.9.6", status: "ready", safety: "legacy-read-only" });
 }
 
 function doPost(e) {
@@ -385,6 +385,7 @@ function saveFinance_(transaction) {
   var batchNo = String(transaction.batch) === "0" ? 0 : Number(transaction.batch || 4);
   var id = String(transaction.id || "");
   var isNewTransaction = !id || id.indexOf("NEW-") === 0;
+  var isImportedCorrection = id.indexOf("FIN-IMPORT-") === 0;
   if (!id || id.indexOf("NEW-") === 0) id = "FIN-" + batchNo + "-" + Utilities.getUuid();
   var gross = Number(transaction.usdGross || 0);
   var fee = Number(transaction.fee || 0);
@@ -401,11 +402,11 @@ function saveFinance_(transaction) {
     String(transaction.label || ""), String(transaction.type || "Pendapatan"), currency,
     idrIn, idrOut, gross, fee, usdOut, gross - fee,
     String(transaction.status || "-"), String(transaction.paymentMethod || "Manual"),
-    String(transaction.orderId || ""), String(transaction.note || ""), new Date()
+    String(transaction.orderId || ""), String(transaction.note || ""), new Date(), isImportedCorrection ? new Date() : (transaction.correctedAt || "")
   ];
   upsertRowById_(master.getSheetByName(TABLES.FINANCE.name), id, row);
   logActivity_(master, "FINANCE", isNewTransaction ? "Transaksi ditambahkan" : "Transaksi diperbarui", String(transaction.label || ""), batchNo === 0 ? "1–3" : batchNo, id, "CMS");
-  return { ok: true, message: "Transaksi manual " + (batchNo === 0 ? "Historis 1–3" : "Batch " + batchNo) + " tersimpan.", transactionId: id };
+  return { ok: true, message: (isImportedCorrection ? "Koreksi transaksi " : "Transaksi manual ") + (batchNo === 0 ? "Historis 1–3" : "Batch " + batchNo) + " tersimpan.", transactionId: id };
 }
 
 function saveFinanceSettings_(payload) {
@@ -645,10 +646,16 @@ function importLegacyFinance_(payload) {
     var importedRow = [
       item.id, new Date(item.date + "T00:00:00"), item.batch, item.label, item.type, item.currency,
       item.idrIn, item.idrOut, item.usdGross, item.fee, item.usdOut, item.usdGross - item.fee,
-      item.status, item.paymentMethod, "", item.note, new Date()
+      item.status, item.paymentMethod, "", item.note, new Date(), ""
     ];
     if (existing[item.id] !== undefined) {
       var rowIndex = existing[item.id];
+      // A historical transaction corrected from the CMS is authoritative.
+      // Re-importing the old workbook must never overwrite that correction.
+      if (existingValues[rowIndex][17]) {
+        unchanged += 1;
+        continue;
+      }
       var changed = false;
       // Repair only the imported numeric/currency copy. Batch edits, labels, notes,
       // order links, and manual CMS transactions are deliberately preserved.
@@ -832,12 +839,12 @@ function ensureMaster_() {
     props.setProperty(CFG.MASTER_ID, book.getId());
     created = true;
   }
-  if (created || props.getProperty(CFG.SCHEMA_VERSION) !== "292") {
+  if (created || props.getProperty(CFG.SCHEMA_VERSION) !== "296") {
     var names = Object.keys(TABLES);
     for (var i = 0; i < names.length; i++) ensureTable_(book, TABLES[names[i]]);
     var blank = book.getSheetByName("Sheet1");
     if (blank && book.getSheets().length > 1 && blank.getLastRow() === 0) book.deleteSheet(blank);
-    props.setProperty(CFG.SCHEMA_VERSION, "292");
+    props.setProperty(CFG.SCHEMA_VERSION, "296");
   }
   return book;
 }
@@ -1233,7 +1240,7 @@ function readMasterFinance_(master, batchNo) {
       id: rows[r][0], date: rawRows[r][1] instanceof Date ? Utilities.formatDate(rawRows[r][1], Session.getScriptTimeZone(), "yyyy-MM-dd") : rows[r][1], batch: Number(rows[r][2]), label: rows[r][3], type: rows[r][4],
       currency: rows[r][5] || "IDR", idrIn: numberFromDisplay_(rows[r][6]), idrOut: numberFromDisplay_(rows[r][7]),
       usdGross: numberFromDisplay_(rows[r][8]), fee: numberFromDisplay_(rows[r][9]), usdOut: numberFromDisplay_(rows[r][10]),
-      status: rows[r][12] || "-", paymentMethod: rows[r][13] || "Manual", orderId: rows[r][14] || "", note: rows[r][15] || "", legacyLocked: false
+      status: rows[r][12] || "-", paymentMethod: rows[r][13] || "Manual", orderId: rows[r][14] || "", note: rows[r][15] || "", correctedAt: rows[r][17] || "", legacyLocked: false
     });
   }
   return out;

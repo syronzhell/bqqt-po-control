@@ -261,6 +261,22 @@ test("Buyer identities from source workbooks are not embedded", () => {
   }
 });
 
+test("historical finance corrections are editable and protected from re-import", () => {
+  const code = read("google-apps-script/Code.gs");
+  const page = read("app/page.tsx");
+  const styles = read("app/globals.css");
+  assert.match(code, /"Created At", "Corrected At"/);
+  assert.match(code, /isImportedCorrection/);
+  assert.match(code, /existingValues\[rowIndex\]\[17\]/);
+  assert.match(code, /CFG\.SCHEMA_VERSION\) !== "296"/);
+  assert.match(code, /Koreksi transaksi/);
+  assert.match(page, /KOREKSI HISTORIS/);
+  assert.match(page, /Edit transaksi/);
+  assert.match(page, /KOREKSI CMS/);
+  assert.match(styles, /\.transaction-edit-link/);
+  assert.match(styles, /\.correction-pill/);
+});
+
 test("Apps Script source parses as JavaScript", () => {
   const code = read("google-apps-script/Code.gs");
   assert.doesNotThrow(() => Function(code));

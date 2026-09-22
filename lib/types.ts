@@ -98,6 +98,7 @@ export type FinanceTransaction = {
   paymentMethod?: string;
   orderId?: string;
   note?: string;
+  correctedAt?: string;
   legacyLocked?: boolean;
 };
 
