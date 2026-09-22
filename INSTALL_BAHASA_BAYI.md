@@ -1,4 +1,4 @@
-# Cara Pasang BQQT PO Control v2.9.1
+# Cara Pasang BQQT PO Control v2.9.2
 
 Panduan ini dibuat pelan-pelan. Jangan loncat langkah.
 
@@ -17,16 +17,16 @@ Yang perlu disiapkan:
 1. Akun Google yang bisa membuka Form dan Sheet Batch 4.
 2. Akun GitHub.
 3. Akun Vercel.
-4. ZIP `BQQT_PO_CONTROL_VERCEL_v2.9.1_NOTIFICATION_FIX.zip`.
+4. ZIP `BQQT_PO_CONTROL_VERCEL_v2.9.2_MIXED_STOCK.zip`.
 
 ## Jika versi lama sudah terpasang
 
-1. Extract ZIP v2.9.1. Paket ini sudah termasuk UI clean, popup rounded, Aktivitas Sistem, perbaikan loading multi-device, dan perbaikan izin notifikasi.
+1. Extract ZIP v2.9.2. Paket ini sudah termasuk UI clean, popup rounded, Aktivitas Sistem, notifikasi, dan order campuran PO/ready stock.
 2. Upload seluruh isi folder hasil extract ke repository GitHub yang sama.
 3. GitHub otomatis menandai file lama sebagai **changed**. Tidak ada tombol izin replace khusus.
 4. Klik **Commit changes** dan tunggu Vercel selesai deploy.
-5. Di project Apps Script `BQQT PO CMS BRIDGE`, ganti seluruh isi `Code.gs` dengan versi v2.9.1.
-6. Ganti juga isi `appsscript.json` memakai file dari paket v2.9.1. Bagian ini wajib karena izin trigger ada di manifest.
+5. Di project Apps Script `BQQT PO CMS BRIDGE`, ganti seluruh isi `Code.gs` dengan versi v2.9.2.
+6. Ganti juga isi `appsscript.json` memakai file dari paket v2.9.2. Bagian ini wajib karena izin trigger ada di manifest.
 7. Klik Save.
 8. Di bagian atas editor, pilih fungsi **BQQT_AUTHORIZE_NOTIFICATIONS**.
 9. Klik **Run**.
@@ -112,7 +112,7 @@ Jangan mengedit Apps Script shipping yang sudah fix.
 2. Klik **New deployment**.
 3. Klik ikon roda gigi kecil.
 4. Pilih **Web app**.
-5. Description: `BQQT PO CMS v2.9.1`.
+5. Description: `BQQT PO CMS v2.9.2`.
 6. Execute as: **Me**.
 7. Who has access: **Anyone**.
 8. Klik **Deploy**.

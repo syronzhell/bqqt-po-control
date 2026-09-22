@@ -1,4 +1,4 @@
-# BQQT PO Control v2.9.1
+# BQQT PO Control v2.9.2
 
 CMS pribadi untuk mengelola preorder kaos per batch di Vercel.
 

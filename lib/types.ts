@@ -30,6 +30,7 @@ export type OrderItem = {
   article: string;
   size: string;
   qty: number;
+  stockType?: "PO" | "READY_STOCK";
   priceIdr?: number;
   priceUsd?: number;
 };

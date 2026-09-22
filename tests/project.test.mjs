@@ -180,7 +180,12 @@ test("manual orders support repeated item rows", () => {
   const code = read("google-apps-script/Code.gs");
   assert.match(page, /Tambah artikel/);
   assert.match(page, /products\.map/);
+  assert.match(page, /list="bqqt-article-options"/);
+  assert.match(page, /Ready stock/);
+  assert.match(page, /stockType/);
   assert.match(code, /CMS_ORDER_ITEMS/);
+  assert.match(code, /"Item Type"/);
+  assert.match(code, /READY_STOCK/);
   assert.match(code, /replaceItems_/);
 });
 

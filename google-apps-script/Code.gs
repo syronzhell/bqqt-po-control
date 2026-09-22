@@ -1,5 +1,5 @@
 /**
- * BQQT PO CONTROL v2.9.1 — notification authorization repair.
+ * BQQT PO CONTROL v2.9.2 — custom articles and mixed PO/ready-stock orders.
  *
  * SAFETY CONTRACT
  * - V1 and Batch 4 are READ ONLY.
@@ -24,7 +24,7 @@ var TABLES = {
   BATCHES: { name: "CMS_BATCHES", headers: ["Batch ID", "Batch No", "Name", "Status", "Form URL", "Sheet URL", "Response Tab", "Opened At", "Closes At", "Color", "Notes", "Form ID", "Source Mode", "Created At"] },
   PRODUCTS: { name: "CMS_PRODUCTS", headers: ["Product ID", "Batch No", "Article", "Price IDR", "Price USD", "Sizes CSV", "Active", "Created At"] },
   ORDERS: { name: "CMS_ORDERS", headers: ["Order ID", "Batch No", "Source", "Source Key", "Created At", "Name", "Email", "Phone", "Country", "Address", "Note", "Shipping Status", "Shipment Note"] },
-  ITEMS: { name: "CMS_ORDER_ITEMS", headers: ["Item ID", "Order ID", "Batch No", "Article", "Size", "Qty", "Price IDR", "Price USD"] },
+  ITEMS: { name: "CMS_ORDER_ITEMS", headers: ["Item ID", "Order ID", "Batch No", "Article", "Size", "Qty", "Price IDR", "Price USD", "Item Type"] },
   OVERRIDES: { name: "CMS_ORDER_OVERRIDES", headers: ["Legacy Order ID", "Batch No", "Name", "Email", "Phone", "Country", "Address", "Note", "Shipping Status", "Items JSON", "Updated At", "Shipment Note"] },
   FINANCE: { name: "CMS_FINANCE", headers: ["Transaction ID", "Date", "Batch No", "Label", "Category", "Currency", "IDR In", "IDR Out", "USD Gross", "PayPal Fee", "USD Out", "USD Net", "PayPal Status", "Payment Method", "Order ID", "Note", "Created At"] },
   SETTINGS: { name: "CMS_SETTINGS", headers: ["Key", "Value", "Updated At"] },
@@ -34,7 +34,7 @@ var TABLES = {
 };
 
 function doGet() {
-  return json_({ ok: true, service: "BQQT PO CONTROL v2.9.1", status: "ready", safety: "legacy-read-only" });
+  return json_({ ok: true, service: "BQQT PO CONTROL v2.9.2", status: "ready", safety: "legacy-read-only" });
 }
 
 function doPost(e) {
@@ -801,12 +801,12 @@ function ensureMaster_() {
     props.setProperty(CFG.MASTER_ID, book.getId());
     created = true;
   }
-  if (created || props.getProperty(CFG.SCHEMA_VERSION) !== "29") {
+  if (created || props.getProperty(CFG.SCHEMA_VERSION) !== "292") {
     var names = Object.keys(TABLES);
     for (var i = 0; i < names.length; i++) ensureTable_(book, TABLES[names[i]]);
     var blank = book.getSheetByName("Sheet1");
     if (blank && book.getSheets().length > 1 && blank.getLastRow() === 0) book.deleteSheet(blank);
-    props.setProperty(CFG.SCHEMA_VERSION, "29");
+    props.setProperty(CFG.SCHEMA_VERSION, "292");
   }
   return book;
 }
@@ -882,7 +882,7 @@ function readMasterOrders_(master, batchNo) {
   for (var i = 1; i < itemValues.length; i++) {
     if (Number(itemValues[i][2]) !== Number(batchNo)) continue;
     if (!itemsByOrder[itemValues[i][1]]) itemsByOrder[itemValues[i][1]] = [];
-    itemsByOrder[itemValues[i][1]].push({ id: itemValues[i][0], article: itemValues[i][3], size: itemValues[i][4], qty: Number(itemValues[i][5]) || 1, priceIdr: Number(itemValues[i][6]) || 0, priceUsd: Number(itemValues[i][7]) || 0 });
+    itemsByOrder[itemValues[i][1]].push({ id: itemValues[i][0], article: itemValues[i][3], size: itemValues[i][4], qty: Number(itemValues[i][5]) || 1, priceIdr: Number(itemValues[i][6]) || 0, priceUsd: Number(itemValues[i][7]) || 0, stockType: String(itemValues[i][8] || "PO").toUpperCase() === "READY_STOCK" ? "READY_STOCK" : "PO" });
   }
   var out = [];
   for (var r = 1; r < orderValues.length; r++) {
@@ -949,7 +949,8 @@ function replaceItems_(master, orderId, batchNo, items) {
   for (var i = 0; i < items.length; i++) {
     var article = String(items[i].article || "").trim();
     if (!article) throw new Error("Artikel item ke-" + (i + 1) + " belum dipilih.");
-    rows.push(["ITEM-" + Utilities.getUuid(), orderId, batchNo, article, String(items[i].size || ""), Math.max(1, Number(items[i].qty || 1)), Number(items[i].priceIdr || 0), Number(items[i].priceUsd || 0)]);
+    var stockType = String(items[i].stockType || "PO").toUpperCase() === "READY_STOCK" ? "READY_STOCK" : "PO";
+    rows.push(["ITEM-" + Utilities.getUuid(), orderId, batchNo, article, String(items[i].size || ""), Math.max(1, Number(items[i].qty || 1)), Number(items[i].priceIdr || 0), Number(items[i].priceUsd || 0), stockType]);
   }
   if (rows.length) sheet.getRange(sheet.getLastRow() + 1, 1, rows.length, TABLES.ITEMS.headers.length).setValues(rows);
 }
@@ -1146,6 +1147,7 @@ function recapOrders_(orders) {
   for (var i = 0; i < orders.length; i++) {
     var items = orders[i].items || [];
     for (var j = 0; j < items.length; j++) {
+      if (String(items[j].stockType || "PO").toUpperCase() === "READY_STOCK") continue;
       var article = items[j].article || "Tanpa artikel";
       if (!map[article]) map[article] = { article: article, M: 0, L: 0, XL: 0, XXL: 0, XXXL: 0, OTHER: 0, total: 0 };
       var size = normalizeSize_(items[j].size);
