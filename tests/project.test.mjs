@@ -160,6 +160,9 @@ test("PWA opens standalone and supports iPhone order push notifications", () => 
   assert.match(code, /CMS_PUSH_SUBSCRIPTIONS/);
   assert.match(code, /function onOrderFormSubmit_/);
   assert.match(code, /function setupNotificationTriggers_/);
+  assert.match(code, /function BQQT_AUTHORIZE_NOTIFICATIONS/);
+  assert.match(code, /PUSH_TRIGGER_READY/);
+  assert.doesNotMatch(code, /function hasNotificationTrigger_/);
   assert.match(code, /function notifyNewOrder_/);
   assert.match(appscriptManifest, /script\.scriptapp/);
 });

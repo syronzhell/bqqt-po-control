@@ -282,9 +282,16 @@ function Splash() {
 function NotificationButton({ flash }: { flash: (message: string) => void }) {
   const [busy, setBusy] = useState(false);
   const [enabled, setEnabled] = useState(false);
+  const [subscribed, setSubscribed] = useState(false);
   useEffect(() => {
     if (!("serviceWorker" in navigator) || !("PushManager" in window)) return;
-    navigator.serviceWorker.ready.then((registration) => registration.pushManager.getSubscription()).then((subscription) => setEnabled(Boolean(subscription))).catch(() => undefined);
+    Promise.all([
+      navigator.serviceWorker.ready.then((registration) => registration.pushManager.getSubscription()),
+      fetch("/api/push/config", { cache: "no-store" }).then((response) => response.json()).catch(() => ({})),
+    ]).then(([subscription, config]) => {
+      setSubscribed(Boolean(subscription));
+      setEnabled(Boolean(subscription) && config.triggerConfigured === true);
+    }).catch(() => undefined);
   }, []);
   async function enable() {
     if (!("serviceWorker" in navigator) || !("PushManager" in window) || !("Notification" in window)) return flash("Browser ini belum mendukung notifikasi aplikasi.");
@@ -309,13 +316,23 @@ function NotificationButton({ flash }: { flash: (message: string) => void }) {
       const response = await fetch("/api/push/subscribe", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ subscription: subscription.toJSON(), userAgent: navigator.userAgent }) });
       const result = await response.json();
       if (!response.ok || result.ok === false) throw new Error(result.message || "Perangkat gagal didaftarkan.");
-      setEnabled(true);
+      setSubscribed(true);
       await cms("testPush").catch(() => undefined);
-      flash("Notifikasi aktif. Tes notifikasi sedang dikirim.");
-    } catch (error) { flash(error instanceof Error ? error.message : "Notifikasi gagal diaktifkan."); }
+      if (config.triggerConfigured === true) {
+        setEnabled(true);
+        flash("Notifikasi aktif. Tes notifikasi sedang dikirim.");
+      } else {
+        setEnabled(false);
+        flash("Perangkat sudah siap. Di Apps Script jalankan BQQT_AUTHORIZE_NOTIFICATIONS satu kali.");
+      }
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "Notifikasi gagal diaktifkan.";
+      flash(/ScriptApp|getProjectTriggers|specified permissions/i.test(message) ? "Izin Google belum aktif. Di Apps Script jalankan BQQT_AUTHORIZE_NOTIFICATIONS satu kali." : message);
+    }
     finally { setBusy(false); }
   }
-  return <button className={`button notification-button ${enabled ? "notification-on" : "ghost"}`} onClick={enable} disabled={busy || enabled} title={enabled ? "Notifikasi order aktif" : "Aktifkan notifikasi order"}><Icon name="bell"/><span>{busy ? "Menyiapkan…" : enabled ? "Notifikasi aktif" : "Aktifkan notifikasi"}</span></button>;
+  const label = busy ? "Menyiapkan…" : enabled ? "Notifikasi aktif" : subscribed ? "Selesaikan notif" : "Aktifkan notifikasi";
+  return <button className={`button notification-button ${enabled ? "notification-on" : "ghost"}`} onClick={enable} disabled={busy || enabled} title={enabled ? "Notifikasi order aktif" : subscribed ? "Selesaikan otorisasi notifikasi" : "Aktifkan notifikasi order"}><Icon name="bell"/><span>{label}</span></button>;
 }
 
 function InstallHint() {

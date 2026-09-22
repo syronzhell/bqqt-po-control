@@ -1,5 +1,5 @@
 /**
- * BQQT PO CONTROL v2.9 — fast multi-device bridge for Vercel CMS.
+ * BQQT PO CONTROL v2.9.1 — notification authorization repair.
  *
  * SAFETY CONTRACT
  * - V1 and Batch 4 are READ ONLY.
@@ -34,7 +34,7 @@ var TABLES = {
 };
 
 function doGet() {
-  return json_({ ok: true, service: "BQQT PO CONTROL v2.9", status: "ready", safety: "legacy-read-only" });
+  return json_({ ok: true, service: "BQQT PO CONTROL v2.9.1", status: "ready", safety: "legacy-read-only" });
 }
 
 function doPost(e) {
@@ -410,7 +410,10 @@ function getPushConfig_() {
     configured: Boolean(publicKey && settingValue_(master, "PUSH_PRIVATE_KEY")),
     publicKey: publicKey,
     subscriptionCount: subscriptions.length,
-    triggerConfigured: hasNotificationTrigger_()
+    // Do not call ScriptApp while merely opening the CMS. A deployment that has
+    // not approved the new scope must still be able to load without an error.
+    triggerConfigured: settingValue_(master, "PUSH_TRIGGER_READY") === "TRUE",
+    authorizationRequired: settingValue_(master, "PUSH_TRIGGER_READY") !== "TRUE"
   };
 }
 
@@ -425,9 +428,28 @@ function savePushConfig_(payload) {
   saveSettingValue_(master, "PUSH_PUBLIC_KEY", publicKey);
   saveSettingValue_(master, "PUSH_PRIVATE_KEY", privateKey);
   PropertiesService.getScriptProperties().setProperty(CFG.PUSH_WEBHOOK, webhookUrl);
-  setupNotificationTriggers_();
-  logActivity_(master, "SYSTEM", "Notifikasi dikonfigurasi", "Trigger order aktif", "", "PUSH_CONFIG", "CMS");
-  return { ok: true, configured: true, publicKey: publicKey, triggerConfigured: true, message: "Notifikasi order siap dipakai." };
+  var triggerConfigured = false;
+  var authorizationRequired = false;
+  try {
+    setupNotificationTriggers_();
+    triggerConfigured = true;
+    saveSettingValue_(master, "PUSH_TRIGGER_READY", "TRUE");
+    logActivity_(master, "SYSTEM", "Notifikasi dikonfigurasi", "Trigger order aktif", "", "PUSH_CONFIG", "CMS");
+  } catch (triggerError) {
+    // VAPID/device setup may continue. The owner can approve the trigger scope
+    // once from the Apps Script editor with BQQT_AUTHORIZE_NOTIFICATIONS.
+    authorizationRequired = true;
+    saveSettingValue_(master, "PUSH_TRIGGER_READY", "FALSE");
+    console.warn("Trigger notifikasi menunggu otorisasi: " + triggerError.message);
+  }
+  return {
+    ok: true,
+    configured: true,
+    publicKey: publicKey,
+    triggerConfigured: triggerConfigured,
+    authorizationRequired: authorizationRequired,
+    message: triggerConfigured ? "Notifikasi order siap dipakai." : "Perangkat siap. Otorisasi trigger Google masih diperlukan."
+  };
 }
 
 function savePushSubscription_(payload) {
@@ -504,10 +526,17 @@ function setupNotificationTriggers_() {
   }
 }
 
-function hasNotificationTrigger_() {
-  var triggers = ScriptApp.getProjectTriggers();
-  for (var i = 0; i < triggers.length; i++) if (triggers[i].getHandlerFunction() === "onOrderFormSubmit_") return true;
-  return false;
+/**
+ * Run this ONCE from the Apps Script editor after installing appsscript.json.
+ * Google will show its permission screen and approve script.scriptapp for the
+ * owner. The web app never asks every CMS device for this owner-only access.
+ */
+function BQQT_AUTHORIZE_NOTIFICATIONS() {
+  setupNotificationTriggers_();
+  var master = ensureMaster_();
+  saveSettingValue_(master, "PUSH_TRIGGER_READY", "TRUE");
+  logActivity_(master, "SYSTEM", "Trigger notifikasi diotorisasi", "Order Form siap mengirim push", "", "PUSH_TRIGGER", "APPS_SCRIPT");
+  return "BERHASIL — trigger notifikasi order sudah aktif.";
 }
 
 function onOrderFormSubmit_(event) {

@@ -1,4 +1,4 @@
-# Cara Pasang BQQT PO Control v2.9
+# Cara Pasang BQQT PO Control v2.9.1
 
 Panduan ini dibuat pelan-pelan. Jangan loncat langkah.
 
@@ -17,26 +17,33 @@ Yang perlu disiapkan:
 1. Akun Google yang bisa membuka Form dan Sheet Batch 4.
 2. Akun GitHub.
 3. Akun Vercel.
-4. ZIP `BQQT_PO_CONTROL_VERCEL_v2.9_FAST_MULTI_DEVICE.zip`.
+4. ZIP `BQQT_PO_CONTROL_VERCEL_v2.9.1_NOTIFICATION_FIX.zip`.
 
 ## Jika versi lama sudah terpasang
 
-1. Extract ZIP v2.9. Paket ini sudah termasuk UI clean, popup rounded, Aktivitas Sistem, dan perbaikan loading multi-device.
+1. Extract ZIP v2.9.1. Paket ini sudah termasuk UI clean, popup rounded, Aktivitas Sistem, perbaikan loading multi-device, dan perbaikan izin notifikasi.
 2. Upload seluruh isi folder hasil extract ke repository GitHub yang sama.
 3. GitHub otomatis menandai file lama sebagai **changed**. Tidak ada tombol izin replace khusus.
 4. Klik **Commit changes** dan tunggu Vercel selesai deploy.
-5. Di project Apps Script `BQQT PO CMS BRIDGE`, ganti seluruh isi `Code.gs` dengan versi v2.9.
-6. Ganti juga isi `appsscript.json` memakai file dari paket v2.9.
+5. Di project Apps Script `BQQT PO CMS BRIDGE`, ganti seluruh isi `Code.gs` dengan versi v2.9.1.
+6. Ganti juga isi `appsscript.json` memakai file dari paket v2.9.1. Bagian ini wajib karena izin trigger ada di manifest.
 7. Klik Save.
-8. Klik **Deploy → Manage deployments**.
-9. Klik ikon pensil pada deployment Web App.
-10. Pada **Version**, pilih **New version**, lalu klik **Deploy** dan izinkan akses jika Google meminta lagi.
-11. URL `/exec`, data lama, dan Environment Variables Vercel tetap sama.
-12. Login CMS lalu klik **Sync**.
-13. Di iPhone, buka CMS melalui Safari → Share → **Add to Home Screen**.
-14. Buka ikon **BQQT PO**, login, lalu tekan **Aktifkan notifikasi**.
-15. Tekan **Allow** saat iPhone meminta izin. Notifikasi tes akan dikirim.
-16. Order Form dan input manual berikutnya akan mengirim push tanpa mengubah Form Response atau Shipment lama.
+8. Di bagian atas editor, pilih fungsi **BQQT_AUTHORIZE_NOTIFICATIONS**.
+9. Klik **Run**.
+10. Pilih akun Google dan tekan **Allow/Izinkan**. Fungsi ini cukup dijalankan satu kali.
+11. Klik **Deploy → Manage deployments**.
+12. Klik ikon pensil pada deployment Web App.
+13. Pada **Version**, pilih **New version**, lalu klik **Deploy**.
+14. URL `/exec`, data lama, dan Environment Variables Vercel tetap sama.
+15. Login CMS lalu klik **Sync**.
+16. Di iPhone, buka CMS melalui Safari → Share → **Add to Home Screen**.
+17. Buka ikon **BQQT PO**, login, lalu tekan ikon lonceng/**Aktifkan notifikasi**.
+18. Tekan **Allow** saat iPhone meminta izin. Notifikasi tes akan dikirim.
+19. Order Form dan input manual berikutnya akan mengirim push tanpa mengubah Form Response atau Shipment lama.
+
+### Kalau muncul `Specified permissions are not sufficient`
+
+Artinya izin trigger belum disetujui oleh akun pemilik Apps Script. Ulangi langkah 6–13 di atas. Jangan menjalankan fungsi `doGet` atau `onOrderFormSubmit_` secara manual.
 
 ## Jika memasang dari nol
 
@@ -105,7 +112,7 @@ Jangan mengedit Apps Script shipping yang sudah fix.
 2. Klik **New deployment**.
 3. Klik ikon roda gigi kecil.
 4. Pilih **Web app**.
-5. Description: `BQQT PO CMS v2.9`.
+5. Description: `BQQT PO CMS v2.9.1`.
 6. Execute as: **Me**.
 7. Who has access: **Anyone**.
 8. Klik **Deploy**.
