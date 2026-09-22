@@ -6,6 +6,8 @@ import type { ActivityItem, Batch, FinanceSummary, FinanceTransaction, Order, Or
 
 type ProductDraft = { name: string; priceIdr: string; priceUsd: string; sizes: string };
 type FinanceImportPreview = { sourceName: string; totalRows: number; historyRows: number; batch4Rows: number; firstDate: string; lastDate: string; totals: { idrIn: number; idrOut: number; usdGross: number; fee: number; usdOut: number } };
+type OrdersArchiveResponse = { ok: boolean; orders: Order[]; historyStats: { orders: number; items: number } };
+type FinanceArchiveResponse = { ok: boolean; financeAll: FinanceSummary };
 type PaypalAuditRow = FinanceTransaction & { audit: "OK" | "TRANSFER" | "IDR SIDE" | "ISI STATUS" | "CEK NETO"; needsAttention: boolean };
 type FinanceReport = {
   revenueIdr: number;
@@ -160,6 +162,12 @@ export default function Home() {
   const [mobileNav, setMobileNav] = useState(false);
   const [generateOpen, setGenerateOpen] = useState(false);
   const [loadError, setLoadError] = useState("");
+  const [ordersArchiveLoaded, setOrdersArchiveLoaded] = useState(false);
+  const [ordersArchiveLoading, setOrdersArchiveLoading] = useState(false);
+  const [ordersArchiveError, setOrdersArchiveError] = useState("");
+  const [financeArchiveLoaded, setFinanceArchiveLoaded] = useState(false);
+  const [financeArchiveLoading, setFinanceArchiveLoading] = useState(false);
+  const [financeArchiveError, setFinanceArchiveError] = useState("");
 
   useEffect(() => {
     fetch("/api/auth/session", { cache: "no-store" })
@@ -171,6 +179,14 @@ export default function Home() {
   useEffect(() => {
     if (authenticated) void refresh();
   }, [authenticated]);
+
+  useEffect(() => {
+    if (view === "orders" && snapshot && !ordersArchiveLoaded && !ordersArchiveLoading && !ordersArchiveError) void loadOrdersArchive();
+  }, [view, snapshot?.generatedAt, ordersArchiveLoaded, ordersArchiveLoading, ordersArchiveError]);
+
+  useEffect(() => {
+    if (view === "finance" && snapshot && !financeArchiveLoaded && !financeArchiveLoading && !financeArchiveError) void loadFinanceArchive();
+  }, [view, snapshot?.generatedAt, financeArchiveLoaded, financeArchiveLoading, financeArchiveError]);
 
   useEffect(() => {
     if ("serviceWorker" in navigator) void navigator.serviceWorker.register("/sw.js").catch(() => undefined);
@@ -193,7 +209,7 @@ export default function Home() {
       annotations: { readOnlyHint: true, untrustedContentHint: true },
       execute: async () => {
         const data = await cms("snapshot") as Snapshot;
-        setSnapshot(data);
+        applySnapshot(data);
         return { mode: data.mode, activeBatch: data.activeBatch, orders: data.orders.length };
       },
     }, { signal: lifecycle.signal })).catch(() => undefined);
@@ -221,7 +237,7 @@ export default function Home() {
     setLoadError("");
     try {
       const data = await cms("snapshot", { force }) as Snapshot;
-      setSnapshot(data);
+      applySnapshot(data);
     } catch (error) {
       const message = error instanceof Error ? error.message : "Sinkronisasi gagal.";
       setLoadError(message);
@@ -229,6 +245,47 @@ export default function Home() {
     } finally {
       setBusy(false);
     }
+  }
+
+  function applySnapshot(data: Snapshot) {
+    setSnapshot(data);
+    setOrdersArchiveLoaded(data.deferred?.ordersAll !== true);
+    setFinanceArchiveLoaded(data.deferred?.financeAll !== true);
+    setOrdersArchiveError("");
+    setFinanceArchiveError("");
+  }
+
+  async function loadOrdersArchive() {
+    setOrdersArchiveLoading(true);
+    setOrdersArchiveError("");
+    try {
+      const archive = await cms("ordersArchive") as OrdersArchiveResponse;
+      setSnapshot((current) => current ? {
+        ...current,
+        ordersAll: archive.orders,
+        deferred: { ordersAll: false, financeAll: current.deferred?.financeAll === true },
+        batches: current.batches.map((batch) => String(batch.number) === "1–3" ? { ...batch, orders: archive.historyStats.orders, items: archive.historyStats.items } : batch),
+      } : current);
+      setOrdersArchiveLoaded(true);
+    } catch (error) {
+      setOrdersArchiveError(error instanceof Error ? error.message : "Arsip order gagal dimuat.");
+    } finally { setOrdersArchiveLoading(false); }
+  }
+
+  async function loadFinanceArchive() {
+    setFinanceArchiveLoading(true);
+    setFinanceArchiveError("");
+    try {
+      const archive = await cms("financeArchive") as FinanceArchiveResponse;
+      setSnapshot((current) => current ? {
+        ...current,
+        financeAll: archive.financeAll,
+        deferred: { ordersAll: current.deferred?.ordersAll === true, financeAll: false },
+      } : current);
+      setFinanceArchiveLoaded(true);
+    } catch (error) {
+      setFinanceArchiveError(error instanceof Error ? error.message : "Data keuangan gagal dimuat.");
+    } finally { setFinanceArchiveLoading(false); }
   }
 
   async function logout() {
@@ -273,8 +330,8 @@ export default function Home() {
           {!snapshot ? loadError ? <LoadFailure message={loadError} retry={() => refresh(true)}/> : <DashboardSkeleton /> : <>
             {view === "overview" && <Overview data={snapshot} onNavigate={(target) => target === "generate" ? setGenerateOpen(true) : setView(target)} />}
             {view === "batches" && <Batches data={snapshot} setData={setSnapshot} flash={flash} />}
-            {view === "orders" && <Orders data={snapshot} setData={setSnapshot} flash={flash} />}
-            {view === "finance" && <Finance data={snapshot} setData={setSnapshot} flash={flash} />}
+            {view === "orders" && <Orders data={snapshot} setData={setSnapshot} flash={flash} archiveLoading={ordersArchiveLoading} archiveError={ordersArchiveError} retryArchive={loadOrdersArchive} />}
+            {view === "finance" && (financeArchiveLoaded ? <Finance data={snapshot} setData={setSnapshot} flash={flash} /> : <DeferredPage title="Memuat keuangan…" error={financeArchiveError} loading={financeArchiveLoading} retry={loadFinanceArchive}/>)}
             {view === "activity" && <ActivityLog data={snapshot} />}
           </>}
         </div>
@@ -287,6 +344,11 @@ export default function Home() {
 
 function Splash() {
   return <div className="splash"><div className="brand-mark large">B</div><span>LOADING CONTROL ROOM</span></div>;
+}
+
+function DeferredPage({ title, error, loading, retry }: { title: string; error: string; loading: boolean; retry: () => void }) {
+  if (error) return <LoadFailure message={error} retry={retry}/>;
+  return <section className="panel deferred-loading"><span className="loading-ring"/><b>{title}</b><small>Data besar dimuat hanya saat menu ini dibuka.</small>{!loading && <button className="button outline" onClick={retry}>Coba lagi</button>}</section>;
 }
 
 function NotificationButton({ flash }: { flash: (message: string) => void }) {
@@ -437,7 +499,7 @@ function orderBatchColor(group: string) {
   return ({ "1": "#ffff00", "2": "#ff9900", "3": "#fce5cd", "3S": "#00ffff" } as Record<string, string>)[group] || "#eaff00";
 }
 
-function Orders({ data, setData, flash }: { data: Snapshot; setData: (data: Snapshot) => void; flash: (message: string) => void }) {
+function Orders({ data, setData, flash, archiveLoading, archiveError, retryArchive }: { data: Snapshot; setData: (data: Snapshot) => void; flash: (message: string) => void; archiveLoading: boolean; archiveError: string; retryArchive: () => void }) {
   const [query, setQuery] = useState("");
   const [source, setSource] = useState("ALL");
   const [selected, setSelected] = useState<Order | null>(null);
@@ -498,6 +560,7 @@ function Orders({ data, setData, flash }: { data: Snapshot; setData: (data: Snap
   }
   return <>
     <PageTitle kicker="ORDER & SHIPMENT" title={`Semua order: ${allOrders.length} order.`} copy="" actions={<><a className="button outline" href={`/api/reports?type=orders&batch=${data.activeBatch}`}><Icon name="download"/>Recap Batch {data.activeBatch}</a><button className="button outline" disabled={!checked.length || downloading} onClick={() => downloadLabels(checked)}><Icon name="download"/>{downloading ? "Menyiapkan…" : `Download terpilih (${checked.length})`}</button><button className="button outline" disabled={!labelOrders.length || downloading} onClick={() => downloadLabels(labelOrders.map((order) => order.id))}><Icon name="download"/>Label Batch {data.activeBatch}</button><button className="button primary" onClick={createManual}><Icon name="plus"/>Input manual</button></>}/>
+    {(archiveLoading || archiveError) && <div className={`archive-status ${archiveError ? "error" : ""}`}>{archiveLoading ? <><span className="loading-ring"/>Memuat arsip Batch 1–3…</> : <><span>!</span>{archiveError}<button onClick={retryArchive}>Coba lagi</button></>}</div>}
     <section className="panel order-filter-panel"><div className="table-toolbar"><div className="search-box"><Icon name="search"/><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Cari nama, artikel, batch, note…"/></div><div className="segmented"><button className={source === "ALL" ? "active" : ""} onClick={() => setSource("ALL")}>Semua</button><button className={source === "FORM" ? "active" : ""} onClick={() => setSource("FORM")}>Form</button><button className={source === "MANUAL" ? "active" : ""} onClick={() => setSource("MANUAL")}>Manual</button></div><label className="select-visible"><input type="checkbox" checked={allFilteredChecked} onChange={toggleAllFiltered}/>Pilih label terlihat</label></div></section>
     <div className="order-batch-stack">{groups.map((group) => <OrderBatchTable key={group.key} group={group} checked={checked} onToggle={toggleOne} onToggleGroup={toggleGroup} onPreview={(order, kind) => setPreview({ order, kind })} onEdit={setSelected}/>)}</div>
     {filtered.length === 0 && <div className="panel empty-state">Tidak ada order yang cocok.</div>}
@@ -598,8 +661,8 @@ function Finance({ data, setData, flash }: { data: Snapshot; setData: (data: Sna
   useEffect(() => setRateDraft(String(data.financeSettings?.usdIdrRate || 17000)), [data.financeSettings?.usdIdrRate]);
 
   async function reload() {
-    const fresh = await cms("snapshot") as Snapshot;
-    setData(fresh);
+    const [fresh, archive] = await Promise.all([cms("snapshot") as Promise<Snapshot>, cms("financeArchive") as Promise<FinanceArchiveResponse>]);
+    setData({ ...fresh, financeAll: archive.financeAll, deferred: { ordersAll: fresh.deferred?.ordersAll === true, financeAll: false } });
   }
 
   async function save(transaction: FinanceTransaction) {

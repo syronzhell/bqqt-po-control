@@ -134,6 +134,10 @@ export type Snapshot = {
   financeAll: FinanceSummary;
   financeSettings: FinanceSettings;
   activity: ActivityItem[];
+  deferred?: {
+    ordersAll: boolean;
+    financeAll: boolean;
+  };
   connection: {
     configured: boolean;
     masterIndexUrl: string;

@@ -144,6 +144,24 @@ test("initial loading is bounded and optimized for multiple devices", () => {
   assert.match(code, /CMS_SCHEMA_VERSION/);
 });
 
+test("mobile startup defers heavy order and finance archives", () => {
+  const page = read("app/page.tsx");
+  const code = read("google-apps-script/Code.gs");
+  const styles = read("app/globals.css");
+  const worker = read("public/sw.js");
+  assert.match(code, /case "ordersArchive"/);
+  assert.match(code, /case "financeArchive"/);
+  assert.match(code, /SNAPSHOT_V295_LIGHT/);
+  assert.match(code, /deferred: \{ ordersAll: true, financeAll: true \}/);
+  assert.doesNotMatch(code.match(/function snapshot_\(options\)[\s\S]*?function emptySnapshot_/)[0], /readLegacyHistoryOrders_/);
+  assert.match(page, /loadOrdersArchive/);
+  assert.match(page, /loadFinanceArchive/);
+  assert.match(page, /Memuat arsip Batch 1–3/);
+  assert.match(styles, /content-visibility:\s*auto/);
+  assert.match(styles, /backdrop-filter:\s*none/);
+  assert.match(worker, /_next\/static/);
+});
+
 test("PWA opens standalone and supports iPhone order push notifications", () => {
   const manifest = read("app/manifest.ts");
   const worker = read("public/sw.js");
@@ -228,7 +246,7 @@ test("legacy V1 orders are grouped by Shipment colors and sorted newest first", 
   assert.match(code, /"#ff9900": \{ batch: 2, group: "2", label: "Batch 2"/);
   assert.match(code, /"#fce5cd": \{ batch: 3, group: "3", label: "Batch 3"/);
   assert.match(code, /"#00ffff": \{ batch: 3, group: "3S", label: "Batch 3 Susulan"/);
-  assert.match(code, /ordersAll: allOrders/);
+  assert.match(code, /orders: allOrders, historyStats: historyStats/);
   assert.match(page, /function OrderBatchTable/);
   assert.match(page, /function orderBatchRank/);
   assert.match(page, /sort\(\(a, b\) => b\.rank - a\.rank\)/);

@@ -1,4 +1,4 @@
-# Cara Pasang BQQT PO Control v2.9.4
+# Cara Pasang BQQT PO Control v2.9.5
 
 Panduan ini dibuat pelan-pelan. Jangan loncat langkah.
 
@@ -17,15 +17,15 @@ Yang perlu disiapkan:
 1. Akun Google yang bisa membuka Form dan Sheet Batch 4.
 2. Akun GitHub.
 3. Akun Vercel.
-4. ZIP `BQQT_PO_CONTROL_VERCEL_v2.9.4_LEGACY_BATCH_ARCHIVE.zip`.
+4. ZIP `BQQT_PO_CONTROL_VERCEL_v2.9.5_MOBILE_FAST.zip`.
 
 ## Jika versi lama sudah terpasang
 
-1. Extract ZIP v2.9.4. Paket ini sudah termasuk arsip order lama yang dipisah per batch berdasarkan warna di tab `Shipment`.
+1. Extract ZIP v2.9.5. Paket ini memuat arsip order secara bertahap supaya pembukaan awal di HP lebih cepat.
 2. Upload seluruh isi folder hasil extract ke repository GitHub yang sama.
 3. GitHub otomatis menandai file lama sebagai **changed**. Tidak ada tombol izin replace khusus.
 4. Klik **Commit changes** dan tunggu Vercel selesai deploy.
-5. Di project Apps Script `BQQT PO CMS BRIDGE`, ganti seluruh isi `Code.gs` dengan versi v2.9.4. Langkah ini wajib karena pembaca warna batch berada di Apps Script.
+5. Di project Apps Script `BQQT PO CMS BRIDGE`, ganti seluruh isi `Code.gs` dengan versi v2.9.5. Langkah ini wajib karena frontend dan Apps Script memakai sistem muat bertahap yang sama.
 6. `appsscript.json` tidak berubah dari v2.9.3. Kalau manifest notifikasi sebelumnya sudah terpasang, tidak perlu diganti lagi.
 7. Klik Save.
 8. Di bagian atas editor, pilih fungsi **BQQT_AUTHORIZE_NOTIFICATIONS**.
@@ -136,7 +136,7 @@ Jangan mengedit Apps Script shipping yang sudah fix.
 2. Klik **New deployment**.
 3. Klik ikon roda gigi kecil.
 4. Pilih **Web app**.
-5. Description: `BQQT PO CMS v2.9.4`.
+5. Description: `BQQT PO CMS v2.9.5`.
 6. Execute as: **Me**.
 7. Who has access: **Anyone**.
 8. Klik **Deploy**.

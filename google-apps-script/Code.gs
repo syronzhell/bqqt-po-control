@@ -1,5 +1,5 @@
 /**
- * BQQT PO CONTROL v2.9.4 — legacy batches separated safely by Shipment row colors.
+ * BQQT PO CONTROL v2.9.5 — mobile fast-load with deferred archive payloads.
  *
  * SAFETY CONTRACT
  * - V1 and Batch 4 are READ ONLY.
@@ -17,7 +17,9 @@ var CFG = {
   CUTOVER_AT: "CMS_CUTOVER_AT",
   SECRET: "CMS_SHARED_SECRET",
   PUSH_WEBHOOK: "CMS_PUSH_WEBHOOK_URL",
-  SCHEMA_VERSION: "CMS_SCHEMA_VERSION"
+  SCHEMA_VERSION: "CMS_SCHEMA_VERSION",
+  HISTORY_ORDERS: "CMS_HISTORY_ORDER_COUNT",
+  HISTORY_ITEMS: "CMS_HISTORY_ITEM_COUNT"
 };
 
 var TABLES = {
@@ -34,7 +36,7 @@ var TABLES = {
 };
 
 function doGet() {
-  return json_({ ok: true, service: "BQQT PO CONTROL v2.9.4", status: "ready", safety: "legacy-read-only" });
+  return json_({ ok: true, service: "BQQT PO CONTROL v2.9.5", status: "ready", safety: "legacy-read-only" });
 }
 
 function doPost(e) {
@@ -45,6 +47,8 @@ function doPost(e) {
     var result;
     switch (String(input.action || "snapshot")) {
       case "snapshot": result = snapshot_(payload); break;
+      case "ordersArchive": result = ordersArchive_(); break;
+      case "financeArchive": result = financeArchive_(); break;
       case "registerSources": result = registerSources_(payload); break;
       case "createBatch": result = createBatch_(payload); break;
       case "saveManualOrder": result = saveManualOrder_(payload.order || {}); break;
@@ -119,18 +123,18 @@ function snapshot_(options) {
   var force = options && options.force === true;
   var cache = CacheService.getScriptCache();
   if (!force) {
-    var cached = cache.get("SNAPSHOT_V294");
+    var cached = cache.get("SNAPSHOT_V295_LIGHT");
     if (cached) { try { return JSON.parse(cached); } catch (ignore) {} }
   }
   var snapshotLock = LockService.getScriptLock();
   if (!snapshotLock.tryLock(8000)) {
-    var waitingCache = cache.get("SNAPSHOT_V294");
+    var waitingCache = cache.get("SNAPSHOT_V295_LIGHT");
     if (waitingCache) { try { return JSON.parse(waitingCache); } catch (ignoreWaiting) {} }
     throw new Error("Sinkronisasi sedang dipakai perangkat lain. Tekan Coba lagi.");
   }
   try {
     if (!force) {
-      var rechecked = cache.get("SNAPSHOT_V294");
+      var rechecked = cache.get("SNAPSHOT_V295_LIGHT");
       if (rechecked) { try { return JSON.parse(rechecked); } catch (ignoreRecheck) {} }
     }
     var props = PropertiesService.getScriptProperties();
@@ -145,19 +149,20 @@ function snapshot_(options) {
   for (var i = 0; i < batches.length; i++) if (batches[i].status === "ACTIVE" && Number(batches[i].number)) active = Number(batches[i].number);
 
   var legacyBatch4Orders = applyOrderOverrides_(master, readLegacyOrders_(b4SheetId, 4));
-  var legacyHistoryOrders = applyOrderOverrides_(master, readLegacyHistoryOrders_(props.getProperty(CFG.V1_ID)));
   var masterStats = readMasterOrderStats_(master);
   var orders = readMasterOrders_(master, active);
   if (active === 4) orders = legacyBatch4Orders.concat(orders);
-  var allOrders = legacyHistoryOrders.concat(legacyBatch4Orders, readMasterOrders_(master, "ALL"));
   var products = readProducts_(master, active);
   if (active === 4 && !products.length) products = productsFromOrders_(orders, active);
   var recap = recapOrders_(orders);
+  var historyStats = {
+    orders: Number(props.getProperty(CFG.HISTORY_ORDERS)) || (props.getProperty(CFG.V1_ID) ? 44 : 0),
+    items: Number(props.getProperty(CFG.HISTORY_ITEMS)) || (props.getProperty(CFG.V1_ID) ? 68 : 0)
+  };
 
   for (var b = 0; b < batches.length; b++) {
     var batchNo = Number(batches[b].number);
     if (String(batches[b].number) === "1–3") {
-      var historyStats = readLegacyHistoryStats_(props.getProperty(CFG.V1_ID));
       batches[b].orders = historyStats.orders;
       batches[b].items = historyStats.items;
     } else if (batchNo === 4) {
@@ -171,14 +176,15 @@ function snapshot_(options) {
 
   var snapshot = {
     ok: true, mode: "live", generatedAt: new Date().toISOString(), activeBatch: active,
-    batches: batches, orders: orders, ordersAll: allOrders, products: products, recap: recap,
+    batches: batches, orders: orders, ordersAll: [], products: products, recap: recap,
     finance: readFinance_(master, active),
-    financeAll: readFinance_(master, "ALL"),
+    financeAll: emptyFinanceSummary_("ALL"),
     financeSettings: readFinanceSettings_(master),
     activity: readActivity_(master, 150),
+    deferred: { ordersAll: true, financeAll: true },
     connection: { configured: true, masterIndexUrl: master.getUrl(), message: "Batch 4 hybrid aktif. Keuangan diisi manual di CMS.", legacyReadOnly: true, cutoverAt: props.getProperty(CFG.CUTOVER_AT) || "" }
   };
-    try { cache.put("SNAPSHOT_V294", JSON.stringify(snapshot), 45); } catch (cacheError) { console.warn("Snapshot cache dilewati: " + cacheError.message); }
+    try { cache.put("SNAPSHOT_V295_LIGHT", JSON.stringify(snapshot), 90); } catch (cacheError) { console.warn("Snapshot cache dilewati: " + cacheError.message); }
     return snapshot;
   } finally {
     try { if (snapshotLock.hasLock()) snapshotLock.releaseLock(); } catch (ignoreRelease) {}
@@ -193,8 +199,31 @@ function emptySnapshot_() {
     financeAll: { batch: "ALL", idrIncome: 0, idrExpense: 0, idrBalance: 0, usdGross: 0, paypalFee: 0, usdOut: 0, usdNet: 0, usdBalance: 0, usdHeld: 0, usdAvailable: 0, transactions: [] },
     financeSettings: { usdIdrRate: 17000 },
     activity: [],
+    deferred: { ordersAll: false, financeAll: false },
     connection: { configured: false, masterIndexUrl: "", message: "Sumber Google belum didaftarkan.", legacyReadOnly: true, cutoverAt: "" }
   };
+}
+
+function emptyFinanceSummary_(batchNo) {
+  return { batch: batchNo, idrIncome: 0, idrExpense: 0, idrBalance: 0, usdGross: 0, paypalFee: 0, usdOut: 0, usdNet: 0, usdBalance: 0, usdHeld: 0, usdAvailable: 0, transactions: [] };
+}
+
+function ordersArchive_() {
+  var props = PropertiesService.getScriptProperties();
+  var master = ensureMaster_();
+  var history = applyOrderOverrides_(master, readLegacyHistoryOrders_(props.getProperty(CFG.V1_ID)));
+  var batch4 = applyOrderOverrides_(master, readLegacyOrders_(props.getProperty(CFG.B4_SHEET_ID), 4));
+  var allOrders = history.concat(batch4, readMasterOrders_(master, "ALL"));
+  var historyStats = { orders: history.length, items: countItems_(history) };
+  var countProps = {};
+  countProps[CFG.HISTORY_ORDERS] = String(historyStats.orders);
+  countProps[CFG.HISTORY_ITEMS] = String(historyStats.items);
+  props.setProperties(countProps);
+  return { ok: true, orders: allOrders, historyStats: historyStats };
+}
+
+function financeArchive_() {
+  return { ok: true, financeAll: readFinance_(ensureMaster_(), "ALL") };
 }
 
 function createBatch_(payload) {
@@ -753,7 +782,7 @@ function setBatchStatus_(payload) {
 }
 
 function logActivity_(master, type, title, detail, batchNo, referenceId, source) {
-  try { CacheService.getScriptCache().remove("SNAPSHOT_V294"); } catch (ignoreCache) {}
+  try { CacheService.getScriptCache().remove("SNAPSHOT_V295_LIGHT"); } catch (ignoreCache) {}
   var lock = LockService.getScriptLock();
   try {
     if (!lock.tryLock(5000)) return;
