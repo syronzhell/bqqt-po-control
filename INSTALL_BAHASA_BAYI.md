@@ -1,4 +1,4 @@
-# Cara Pasang BQQT PO Control v2.9.6
+# Cara Pasang BQQT PO Control v2.9.7
 
 Panduan ini dibuat pelan-pelan. Jangan loncat langkah.
 
@@ -17,15 +17,15 @@ Yang perlu disiapkan:
 1. Akun Google yang bisa membuka Form dan Sheet Batch 4.
 2. Akun GitHub.
 3. Akun Vercel.
-4. ZIP `BQQT_PO_CONTROL_VERCEL_v2.9.6_FINANCE_EDIT.zip`.
+4. ZIP `BQQT_PO_CONTROL_VERCEL_v2.9.7_AUTO_LABEL_SECURITY.zip`.
 
 ## Jika versi lama sudah terpasang
 
-1. Extract ZIP v2.9.6. Paket ini menambahkan edit transaksi historis Batch 1–3 tanpa mengubah sheet sumber lama.
+1. Extract ZIP v2.9.7. Paket ini menambahkan label otomatis 80 mm, checklist pembayaran ongkir, edit transaksi historis, dan security hardening.
 2. Upload seluruh isi folder hasil extract ke repository GitHub yang sama.
 3. GitHub otomatis menandai file lama sebagai **changed**. Tidak ada tombol izin replace khusus.
 4. Klik **Commit changes** dan tunggu Vercel selesai deploy.
-5. Di project Apps Script `BQQT PO CMS BRIDGE`, ganti seluruh isi `Code.gs` dengan versi v2.9.6. Langkah ini wajib agar koreksi transaksi historis tersimpan dan tidak ditimpa oleh import ulang.
+5. Di project Apps Script `BQQT PO CMS BRIDGE`, ganti seluruh isi `Code.gs` dengan versi v2.9.7. Langkah ini wajib agar tab checklist dibuat otomatis dan data label dapat dibaca aman.
 6. `appsscript.json` tidak berubah dari v2.9.3. Kalau manifest notifikasi sebelumnya sudah terpasang, tidak perlu diganti lagi.
 7. Klik Save.
 8. Di bagian atas editor, pilih fungsi **BQQT_AUTHORIZE_NOTIFICATIONS**.
@@ -34,7 +34,7 @@ Yang perlu disiapkan:
 11. Klik **Deploy → Manage deployments**.
 12. Klik ikon pensil pada deployment Web App.
 13. Pada **Version**, pilih **New version**, lalu klik **Deploy**.
-14. URL `/exec`, data lama, dan Environment Variables Vercel tetap sama.
+14. URL `/exec` dan data lama tetap sama. Pastikan `ADMIN_PASSWORD` minimal 12 karakter dan `SESSION_SECRET` minimal 32 karakter; versi ini sengaja menolak login default/lemah.
 15. Login CMS lalu klik **Sync**.
 16. Di iPhone, buka CMS melalui Safari → Share → **Add to Home Screen**.
 17. Buka ikon **BQQT PO**, login, lalu tekan ikon lonceng/**Aktifkan notifikasi**.
@@ -136,7 +136,7 @@ Jangan mengedit Apps Script shipping yang sudah fix.
 2. Klik **New deployment**.
 3. Klik ikon roda gigi kecil.
 4. Pilih **Web app**.
-5. Description: `BQQT PO CMS v2.9.6`.
+5. Description: `BQQT PO CMS v2.9.7`.
 6. Execute as: **Me**.
 7. Who has access: **Anyone**.
 8. Klik **Deploy**.
@@ -186,7 +186,7 @@ Tambahkan lima variabel:
 | Name | Value |
 | --- | --- |
 | `ADMIN_USERNAME` | Username login CMS, misalnya `bqqtadmin` |
-| `ADMIN_PASSWORD` | Password login CMS yang kuat |
+| `ADMIN_PASSWORD` | Password login CMS yang kuat, minimal 12 karakter |
 | `SESSION_SECRET` | Teks acak baru minimal 32 karakter |
 | `APPS_SCRIPT_URL` | URL Web App Apps Script yang berakhir `/exec` |
 | `APPS_SCRIPT_SECRET` | Harus sama persis dengan `CMS_SHARED_SECRET` |

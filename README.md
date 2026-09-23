@@ -1,4 +1,4 @@
-# BQQT PO Control v2.9.6
+# BQQT PO Control v2.9.7
 
 CMS pribadi untuk mengelola preorder kaos per batch di Vercel.
 
@@ -45,6 +45,8 @@ CMS pribadi untuk mengelola preorder kaos per batch di Vercel.
 - Payload awal disimpan dalam cache lebih lama, aset aplikasi memakai cache perangkat, dan tabel batch di luar layar tidak dirender penuh sampai dibutuhkan.
 - Bukti transfer dan label pengiriman dibuka lewat popup internal dengan tombol download.
 - Label dapat dipilih per order lalu digabung menjadi satu PDF, atau seluruh label batch diunduh sekaligus.
+- Order yang belum memiliki PDF dari Shipment lama mendapat label 80 mm otomatis dari data CMS.
+- Checklist `Ongkir Lunas` tersimpan terpisah di `CMS_ORDER_CHECKS`, sehingga aman untuk order Form maupun manual.
 - Bisa dipasang ke Home Screen iPhone sebagai PWA fullscreen dengan ikon dan splash screen.
 - Web Push memberi notifikasi order Form maupun input manual saat dashboard sedang tertutup.
 - Badge ikon dan tap notifikasi langsung membuka Order & Shipment tanpa membocorkan data buyer di Lock Screen.
@@ -52,6 +54,7 @@ CMS pribadi untuk mengelola preorder kaos per batch di Vercel.
 - Keuangan dapat difilter per rentang tanggal lalu diunduh sebagai PDF ledger untuk pengecekan dan koreksi data.
 - Report saldo IDR dan USD tetap dipisah.
 - Login admin server-side untuk deployment Vercel.
+- Login dibatasi lima percobaan, konfigurasi tanpa secret gagal tertutup, dan response memakai security headers.
 
 ## Cara pasang
 
@@ -79,4 +82,4 @@ Tanpa koneksi Apps Script, dashboard memakai data demo anonim.
 
 ## Catatan shipping
 
-Shipping automation lama tetap bekerja di file lama/Batch 4. Versi ini sengaja tidak memasang atau mengubah script tersebut. Data Batch 5+ sudah rapi di Master, tetapi adapter pembuatan PDF label Batch 5+ belum disambungkan agar data lama tidak berisiko.
+Shipping automation lama tetap bekerja di file lama/Batch 4 dan tidak diubah. Jika PDF lama tersedia, CMS memakainya. Jika belum ada, CMS membuat label 80 mm secara otomatis ketika tombol **Buat label**, preview, atau download batch ditekan.

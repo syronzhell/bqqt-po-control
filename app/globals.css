@@ -201,6 +201,11 @@ td > span:not(.source-pill) { margin-top: 3px; color: #888; font-size: .68rem; }
 .inline-proof-link { display: inline-block; margin-top: 7px; color: #084c54; font-size: .67rem; font-weight: 900; text-decoration: underline; text-underline-offset: 3px; }
 .transaction-edit-link { display: inline-block; margin-top: 7px; padding: 0; color: #543e00; background: transparent; border: 0; border-bottom: 1px solid currentColor; font-size: .66rem; font-weight: 900; cursor: pointer; }
 .correction-pill { display: inline-flex !important; width: fit-content; margin-top: 6px !important; padding: 3px 6px; color: #4b3a00 !important; background: #fff2a8; border: 1px solid #d8be37; border-radius: 20px; font-family: ui-monospace, monospace; font-size: .55rem !important; font-weight: 900; }
+.shipping-paid-check { display: inline-flex; min-width: 74px; align-items: center; gap: 7px; padding: 7px 9px; color: #7b4a00; background: #fff4dd; border: 1px solid #e7c78a; border-radius: 999px; font-size: .64rem; font-weight: 900; cursor: pointer; white-space: nowrap; }
+.shipping-paid-check.paid { color: #064d2b; background: #dfffe8; border-color: #83d5a0; }
+.shipping-paid-check input { width: 15px; height: 15px; margin: 0; accent-color: #16834b; cursor: pointer; }
+.shipping-paid-check input:disabled { cursor: wait; opacity: .55; }
+.label-missing { display: inline-block; max-width: 90px; color: #9a5700 !important; font-size: .61rem !important; font-weight: 800; line-height: 1.25; }
 .empty-state { padding: 40px; color: var(--muted); text-align: center; }
 .archive-status { display: flex; min-height: 46px; align-items: center; gap: 9px; margin-bottom: 14px; padding: 10px 13px; color: #365000; background: #f5ffb5; border: 1px solid #c7d553; border-radius: 10px; font-size: .72rem; font-weight: 800; }
 .archive-status.error { color: #7b2300; background: #fff0e9; border-color: #efb69e; }

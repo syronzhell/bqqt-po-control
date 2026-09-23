@@ -1,5 +1,5 @@
 /**
- * BQQT PO CONTROL v2.9.6 — editable and protected historical finance corrections.
+ * BQQT PO CONTROL v2.9.7 — automatic labels, shipping-payment checks, and security hardening.
  *
  * SAFETY CONTRACT
  * - V1 and Batch 4 are READ ONLY.
@@ -28,6 +28,7 @@ var TABLES = {
   ORDERS: { name: "CMS_ORDERS", headers: ["Order ID", "Batch No", "Source", "Source Key", "Created At", "Name", "Email", "Phone", "Country", "Address", "Note", "Shipping Status", "Shipment Note"] },
   ITEMS: { name: "CMS_ORDER_ITEMS", headers: ["Item ID", "Order ID", "Batch No", "Article", "Size", "Qty", "Price IDR", "Price USD", "Item Type"] },
   OVERRIDES: { name: "CMS_ORDER_OVERRIDES", headers: ["Legacy Order ID", "Batch No", "Name", "Email", "Phone", "Country", "Address", "Note", "Shipping Status", "Items JSON", "Updated At", "Shipment Note"] },
+  CHECKS: { name: "CMS_ORDER_CHECKS", headers: ["Order ID", "Shipping Paid", "Paid At", "Updated At"] },
   FINANCE: { name: "CMS_FINANCE", headers: ["Transaction ID", "Date", "Batch No", "Label", "Category", "Currency", "IDR In", "IDR Out", "USD Gross", "PayPal Fee", "USD Out", "USD Net", "PayPal Status", "Payment Method", "Order ID", "Note", "Created At", "Corrected At"] },
   SETTINGS: { name: "CMS_SETTINGS", headers: ["Key", "Value", "Updated At"] },
   SOURCES: { name: "CMS_SOURCES", headers: ["Source", "File URL", "Access", "Purpose", "Registered At"] },
@@ -36,7 +37,7 @@ var TABLES = {
 };
 
 function doGet() {
-  return json_({ ok: true, service: "BQQT PO CONTROL v2.9.6", status: "ready", safety: "legacy-read-only" });
+  return json_({ ok: true, service: "BQQT PO CONTROL v2.9.7", status: "ready", safety: "legacy-read-only" });
 }
 
 function doPost(e) {
@@ -53,6 +54,7 @@ function doPost(e) {
       case "createBatch": result = createBatch_(payload); break;
       case "saveManualOrder": result = saveManualOrder_(payload.order || {}); break;
       case "updateOrder": result = updateOrder_(payload.order || {}); break;
+      case "setShippingPaid": result = setShippingPaid_(payload); break;
       case "saveFinance": result = saveFinance_(payload.transaction || {}); break;
       case "saveFinanceSettings": result = saveFinanceSettings_(payload); break;
       case "previewFinanceImport": result = previewFinanceImport_(payload); break;
@@ -123,18 +125,18 @@ function snapshot_(options) {
   var force = options && options.force === true;
   var cache = CacheService.getScriptCache();
   if (!force) {
-    var cached = cache.get("SNAPSHOT_V295_LIGHT");
+    var cached = cache.get("SNAPSHOT_V297_LIGHT");
     if (cached) { try { return JSON.parse(cached); } catch (ignore) {} }
   }
   var snapshotLock = LockService.getScriptLock();
   if (!snapshotLock.tryLock(8000)) {
-    var waitingCache = cache.get("SNAPSHOT_V295_LIGHT");
+    var waitingCache = cache.get("SNAPSHOT_V297_LIGHT");
     if (waitingCache) { try { return JSON.parse(waitingCache); } catch (ignoreWaiting) {} }
     throw new Error("Sinkronisasi sedang dipakai perangkat lain. Tekan Coba lagi.");
   }
   try {
     if (!force) {
-      var rechecked = cache.get("SNAPSHOT_V295_LIGHT");
+      var rechecked = cache.get("SNAPSHOT_V297_LIGHT");
       if (rechecked) { try { return JSON.parse(rechecked); } catch (ignoreRecheck) {} }
     }
     var props = PropertiesService.getScriptProperties();
@@ -148,9 +150,9 @@ function snapshot_(options) {
   var active = 4;
   for (var i = 0; i < batches.length; i++) if (batches[i].status === "ACTIVE" && Number(batches[i].number)) active = Number(batches[i].number);
 
-  var legacyBatch4Orders = applyOrderOverrides_(master, readLegacyOrders_(b4SheetId, 4));
+  var legacyBatch4Orders = applyOrderChecks_(master, applyOrderOverrides_(master, readLegacyOrders_(b4SheetId, 4)));
   var masterStats = readMasterOrderStats_(master);
-  var orders = readMasterOrders_(master, active);
+  var orders = applyOrderChecks_(master, readMasterOrders_(master, active));
   if (active === 4) orders = legacyBatch4Orders.concat(orders);
   var products = readProducts_(master, active);
   if (active === 4 && !products.length) products = productsFromOrders_(orders, active);
@@ -184,7 +186,7 @@ function snapshot_(options) {
     deferred: { ordersAll: true, financeAll: true },
     connection: { configured: true, masterIndexUrl: master.getUrl(), message: "Batch 4 hybrid aktif. Keuangan diisi manual di CMS.", legacyReadOnly: true, cutoverAt: props.getProperty(CFG.CUTOVER_AT) || "" }
   };
-    try { cache.put("SNAPSHOT_V295_LIGHT", JSON.stringify(snapshot), 90); } catch (cacheError) { console.warn("Snapshot cache dilewati: " + cacheError.message); }
+    try { cache.put("SNAPSHOT_V297_LIGHT", JSON.stringify(snapshot), 90); } catch (cacheError) { console.warn("Snapshot cache dilewati: " + cacheError.message); }
     return snapshot;
   } finally {
     try { if (snapshotLock.hasLock()) snapshotLock.releaseLock(); } catch (ignoreRelease) {}
@@ -213,7 +215,7 @@ function ordersArchive_() {
   var master = ensureMaster_();
   var history = applyOrderOverrides_(master, readLegacyHistoryOrders_(props.getProperty(CFG.V1_ID)));
   var batch4 = applyOrderOverrides_(master, readLegacyOrders_(props.getProperty(CFG.B4_SHEET_ID), 4));
-  var allOrders = history.concat(batch4, readMasterOrders_(master, "ALL"));
+  var allOrders = applyOrderChecks_(master, history.concat(batch4, readMasterOrders_(master, "ALL")));
   var historyStats = { orders: history.length, items: countItems_(history) };
   var countProps = {};
   countProps[CFG.HISTORY_ORDERS] = String(historyStats.orders);
@@ -271,7 +273,9 @@ function createBatch_(payload) {
 function saveManualOrder_(order) {
   var batchNo = Number(order.batch);
   var items = order.items || [];
-  if (!batchNo || !String(order.name || "").trim()) throw new Error("Batch dan nama buyer wajib diisi.");
+  var buyerName = String(order.name || "").trim();
+  if (!batchNo || !buyerName) throw new Error("Batch dan nama buyer wajib diisi.");
+  if (buyerName.length > 150 || String(order.email || "").length > 200 || String(order.phone || "").length > 80 || String(order.address || "").length > 2000 || String(order.note || "").length > 2000 || String(order.shipmentNote || "").length > 1000) throw new Error("Data order terlalu panjang.");
   if (!items.length) throw new Error("Minimal pilih satu artikel.");
   if (order.legacyLocked || String(order.id || "").indexOf("LEGACY-") === 0) throw new Error("Order lama dikunci. Edit langsung di file lama kalau memang perlu.");
 
@@ -294,6 +298,30 @@ function saveManualOrder_(order) {
 function updateOrder_(order) {
   if (order.legacyLocked || String(order.id || "").indexOf("LEGACY-") === 0) return saveOrderOverride_(order);
   return saveManualOrder_(order);
+}
+
+function setShippingPaid_(payload) {
+  var orderId = String(payload.orderId || "").trim();
+  if (!orderId || orderId.length > 160 || !/^[a-zA-Z0-9._:-]+$/.test(orderId)) throw new Error("ID order tidak valid.");
+  var paid = payload.paid === true;
+  var paidAt = paid ? new Date() : "";
+  var master = ensureMaster_();
+  upsertRowById_(master.getSheetByName(TABLES.CHECKS.name), orderId, [orderId, paid, paidAt, new Date()]);
+  CacheService.getScriptCache().remove("SNAPSHOT_V297_LIGHT");
+  logActivity_(master, "ORDER", paid ? "Ongkir ditandai lunas" : "Status ongkir dibatalkan", orderId, payload.batch || "", orderId, "CMS");
+  return { ok: true, message: paid ? "Ongkir buyer ditandai sudah dibayar." : "Checklist pembayaran ongkir dibatalkan.", orderId: orderId, shippingPaid: paid, shippingPaidAt: paid ? paidAt.toISOString() : "" };
+}
+
+function applyOrderChecks_(master, orders) {
+  var values = master.getSheetByName(TABLES.CHECKS.name).getDataRange().getValues();
+  var checks = {};
+  for (var r = 1; r < values.length; r++) if (values[r][0]) checks[String(values[r][0])] = values[r];
+  for (var i = 0; i < orders.length; i++) {
+    var row = checks[String(orders[i].id)];
+    orders[i].shippingPaid = !!(row && (row[1] === true || String(row[1]).toUpperCase() === "TRUE"));
+    orders[i].shippingPaidAt = row && row[2] ? (row[2] instanceof Date ? row[2].toISOString() : String(row[2])) : "";
+  }
+  return orders;
 }
 
 function saveOrderOverride_(order) {
@@ -349,29 +377,36 @@ function orderFiles_(payload) {
 
   var props = PropertiesService.getScriptProperties();
   var master = ensureMaster_();
-  var orders = applyOrderOverrides_(master, readLegacyHistoryOrders_(props.getProperty(CFG.V1_ID)))
+  var orders = applyOrderChecks_(master, applyOrderOverrides_(master, readLegacyHistoryOrders_(props.getProperty(CFG.V1_ID)))
     .concat(applyOrderOverrides_(master, readLegacyOrders_(props.getProperty(CFG.B4_SHEET_ID), 4)))
-    .concat(readMasterOrders_(master, "ALL"));
+    .concat(readMasterOrders_(master, "ALL")));
 
   var files = [];
+  var selectedOrders = [];
   for (var o = 0; o < orders.length; o++) {
     if (!ids[String(orders[o].id)]) continue;
+    selectedOrders.push(orders[o]);
     var url = kind === "label" ? orders[o].labelUrl : orders[o].proofUrl;
     if (!url) continue;
     var fileId = driveFileId_(url);
     if (!fileId) continue;
-    var file = DriveApp.getFileById(fileId);
-    var blob = file.getBlob();
-    files.push({
-      orderId: orders[o].id,
-      buyer: orders[o].name,
-      name: file.getName(),
-      mimeType: blob.getContentType() || file.getMimeType() || "application/octet-stream",
-      base64: Utilities.base64Encode(blob.getBytes())
-    });
+    try {
+      var file = DriveApp.getFileById(fileId);
+      var blob = file.getBlob();
+      files.push({
+        orderId: orders[o].id,
+        buyer: orders[o].name,
+        name: file.getName(),
+        mimeType: blob.getContentType() || file.getMimeType() || "application/octet-stream",
+        base64: Utilities.base64Encode(blob.getBytes())
+      });
+    } catch (fileError) {
+      console.warn("File order " + orders[o].id + " tidak dapat dibaca: " + fileError.message);
+    }
   }
-  if (!files.length) throw new Error(kind === "label" ? "Label belum tersedia untuk order yang dipilih." : "Bukti transfer belum tersedia.");
-  return { ok: true, kind: kind, files: files };
+  if (!selectedOrders.length) throw new Error("Order tidak ditemukan.");
+  if (kind === "proof" && !files.length) throw new Error("Bukti transfer belum tersedia.");
+  return { ok: true, kind: kind, files: files, orders: selectedOrders };
 }
 
 function driveFileId_(url) {
@@ -387,13 +422,14 @@ function saveFinance_(transaction) {
   var isNewTransaction = !id || id.indexOf("NEW-") === 0;
   var isImportedCorrection = id.indexOf("FIN-IMPORT-") === 0;
   if (!id || id.indexOf("NEW-") === 0) id = "FIN-" + batchNo + "-" + Utilities.getUuid();
-  var gross = Number(transaction.usdGross || 0);
-  var fee = Number(transaction.fee || 0);
-  var usdOut = Number(transaction.usdOut || 0);
+  var gross = financeAmount_(transaction.usdGross, 10000000, "USD bruto");
+  var fee = financeAmount_(transaction.fee, 10000000, "Fee PayPal");
+  var usdOut = financeAmount_(transaction.usdOut, 10000000, "USD keluar");
   var currency = String(transaction.currency || (gross || usdOut ? "USD" : "IDR")).toUpperCase();
-  var idrIn = Number(transaction.idrIn || 0);
-  var idrOut = Number(transaction.idrOut || 0);
+  var idrIn = financeAmount_(transaction.idrIn, 1000000000000, "IDR masuk");
+  var idrOut = financeAmount_(transaction.idrOut, 1000000000000, "IDR keluar");
   if (!String(transaction.label || "").trim()) throw new Error("Nama transaksi wajib diisi.");
+  if (String(transaction.label || "").length > 250 || String(transaction.note || "").length > 2000) throw new Error("Nama atau catatan transaksi terlalu panjang.");
   if (["IDR", "USD"].indexOf(currency) < 0) throw new Error("Mata uang harus IDR atau USD.");
   if (currency === "IDR" && !idrIn && !idrOut) throw new Error("Isi IDR masuk atau IDR keluar.");
   if (currency === "USD" && !gross && !fee && !usdOut) throw new Error("Isi nominal USD.");
@@ -407,6 +443,12 @@ function saveFinance_(transaction) {
   upsertRowById_(master.getSheetByName(TABLES.FINANCE.name), id, row);
   logActivity_(master, "FINANCE", isNewTransaction ? "Transaksi ditambahkan" : "Transaksi diperbarui", String(transaction.label || ""), batchNo === 0 ? "1–3" : batchNo, id, "CMS");
   return { ok: true, message: (isImportedCorrection ? "Koreksi transaksi " : "Transaksi manual ") + (batchNo === 0 ? "Historis 1–3" : "Batch " + batchNo) + " tersimpan.", transactionId: id };
+}
+
+function financeAmount_(value, maximum, label) {
+  var number = Number(value || 0);
+  if (!isFinite(number) || number < 0 || number > maximum) throw new Error(label + " tidak valid.");
+  return number;
 }
 
 function saveFinanceSettings_(payload) {
@@ -789,7 +831,7 @@ function setBatchStatus_(payload) {
 }
 
 function logActivity_(master, type, title, detail, batchNo, referenceId, source) {
-  try { CacheService.getScriptCache().remove("SNAPSHOT_V295_LIGHT"); } catch (ignoreCache) {}
+  try { CacheService.getScriptCache().remove("SNAPSHOT_V297_LIGHT"); } catch (ignoreCache) {}
   var lock = LockService.getScriptLock();
   try {
     if (!lock.tryLock(5000)) return;
@@ -839,12 +881,12 @@ function ensureMaster_() {
     props.setProperty(CFG.MASTER_ID, book.getId());
     created = true;
   }
-  if (created || props.getProperty(CFG.SCHEMA_VERSION) !== "296") {
+  if (created || props.getProperty(CFG.SCHEMA_VERSION) !== "297") {
     var names = Object.keys(TABLES);
     for (var i = 0; i < names.length; i++) ensureTable_(book, TABLES[names[i]]);
     var blank = book.getSheetByName("Sheet1");
     if (blank && book.getSheets().length > 1 && blank.getLastRow() === 0) book.deleteSheet(blank);
-    props.setProperty(CFG.SCHEMA_VERSION, "296");
+    props.setProperty(CFG.SCHEMA_VERSION, "297");
   }
   return book;
 }

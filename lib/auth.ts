@@ -5,7 +5,9 @@ const COOKIE_NAME = "bqqt_po_session";
 const MAX_AGE_SECONDS = 60 * 60 * 24 * 7;
 
 function secret() {
-  return process.env.SESSION_SECRET || "local-development-secret-change-me";
+  const value = process.env.SESSION_SECRET?.trim();
+  if (!value || value.length < 32) throw new Error("SESSION_SECRET belum aman atau belum diisi.");
+  return value;
 }
 
 function sign(value: string) {
@@ -19,8 +21,9 @@ function safeEqual(a: string, b: string) {
 }
 
 export function credentialsValid(username: string, password: string) {
-  const expectedUser = process.env.ADMIN_USERNAME || "bqqtadmin";
-  const expectedPassword = process.env.ADMIN_PASSWORD || "bqqt-demo";
+  const expectedUser = process.env.ADMIN_USERNAME?.trim() || "";
+  const expectedPassword = process.env.ADMIN_PASSWORD || "";
+  if (!expectedUser || expectedPassword.length < 12 || !process.env.SESSION_SECRET || process.env.SESSION_SECRET.length < 32) return false;
   return safeEqual(username, expectedUser) && safeEqual(password, expectedPassword);
 }
 
@@ -47,7 +50,10 @@ export async function isAuthenticated() {
   const raw = jar.get(COOKIE_NAME)?.value;
   if (!raw) return false;
   const [issuedAt, signature] = raw.split(".");
-  if (!issuedAt || !signature || !safeEqual(signature, sign(issuedAt))) return false;
+  if (!issuedAt || !signature) return false;
+  let expected = "";
+  try { expected = sign(issuedAt); } catch { return false; }
+  if (!safeEqual(signature, expected)) return false;
   const age = Math.floor(Date.now() / 1000) - Number(issuedAt);
   return Number.isFinite(age) && age >= 0 && age <= MAX_AGE_SECONDS;
 }

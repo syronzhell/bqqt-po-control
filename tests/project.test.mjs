@@ -13,7 +13,7 @@ test("Vercel environment contract is complete", () => {
 
 test("Apps Script exposes all CMS actions", () => {
   const code = read("google-apps-script/Code.gs");
-  for (const action of ["snapshot", "registerSources", "createBatch", "saveManualOrder", "updateOrder", "saveFinance", "saveFinanceSettings", "previewFinanceImport", "importLegacyFinance", "setBatchStatus"]) {
+  for (const action of ["snapshot", "registerSources", "createBatch", "saveManualOrder", "updateOrder", "setShippingPaid", "saveFinance", "saveFinanceSettings", "previewFinanceImport", "importLegacyFinance", "setBatchStatus"]) {
     assert.match(code, new RegExp(`case \\\"${action}\\\"`));
   }
   assert.match(code, /CMS_SHARED_SECRET/);
@@ -107,6 +107,30 @@ test("proof and shipping labels use authenticated popup downloads", () => {
   assert.match(code, /DriveApp\.getFileById/);
 });
 
+test("missing legacy labels are generated automatically as 80 mm PDFs", () => {
+  const page = read("app/page.tsx");
+  const route = read("app/api/order-files/route.ts");
+  const code = read("google-apps-script/Code.gs");
+  assert.match(page, /function canPrintLabel/);
+  assert.match(page, /Buat label/);
+  assert.match(route, /async function generatedLabel/);
+  assert.match(route, /80 mm/);
+  assert.match(route, /completeLabels/);
+  assert.match(code, /orders: selectedOrders/);
+});
+
+test("shipping payment checklist is stored separately from source orders", () => {
+  const page = read("app/page.tsx");
+  const code = read("google-apps-script/Code.gs");
+  const types = read("lib/types.ts");
+  assert.match(code, /CMS_ORDER_CHECKS/);
+  assert.match(code, /function setShippingPaid_/);
+  assert.match(code, /function applyOrderChecks_/);
+  assert.match(page, /Ongkir ditandai sudah dibayar/);
+  assert.match(page, /shipping-paid-check/);
+  assert.match(types, /shippingPaid\?: boolean/);
+});
+
 test("operational input flows render in dashboard popups", () => {
   const page = read("app/page.tsx");
   const styles = read("app/globals.css");
@@ -151,7 +175,7 @@ test("mobile startup defers heavy order and finance archives", () => {
   const worker = read("public/sw.js");
   assert.match(code, /case "ordersArchive"/);
   assert.match(code, /case "financeArchive"/);
-  assert.match(code, /SNAPSHOT_V295_LIGHT/);
+  assert.match(code, /SNAPSHOT_V297_LIGHT/);
   assert.match(code, /deferred: \{ ordersAll: true, financeAll: true \}/);
   assert.doesNotMatch(code.match(/function snapshot_\(options\)[\s\S]*?function emptySnapshot_/)[0], /readLegacyHistoryOrders_/);
   assert.match(page, /loadOrdersArchive/);
@@ -268,13 +292,25 @@ test("historical finance corrections are editable and protected from re-import",
   assert.match(code, /"Created At", "Corrected At"/);
   assert.match(code, /isImportedCorrection/);
   assert.match(code, /existingValues\[rowIndex\]\[17\]/);
-  assert.match(code, /CFG\.SCHEMA_VERSION\) !== "296"/);
+  assert.match(code, /CFG\.SCHEMA_VERSION\) !== "297"/);
   assert.match(code, /Koreksi transaksi/);
   assert.match(page, /KOREKSI HISTORIS/);
   assert.match(page, /Edit transaksi/);
   assert.match(page, /KOREKSI CMS/);
   assert.match(styles, /\.transaction-edit-link/);
   assert.match(styles, /\.correction-pill/);
+});
+
+test("admin surface fails closed and includes basic brute-force protection", () => {
+  const auth = read("lib/auth.ts");
+  const login = read("app/api/auth/login/route.ts");
+  const config = read("next.config.ts");
+  assert.doesNotMatch(auth, /bqqt-demo|local-development-secret/);
+  assert.match(auth, /SESSION_SECRET belum aman/);
+  assert.match(login, /MAX_FAILURES = 5/);
+  assert.match(login, /status: 429/);
+  assert.match(config, /Content-Security-Policy/);
+  assert.match(config, /X-Frame-Options/);
 });
 
 test("Apps Script source parses as JavaScript", () => {

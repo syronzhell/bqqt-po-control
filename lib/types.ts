@@ -64,6 +64,8 @@ export type Order = {
   shipping: string;
   note: string;
   shipmentNote?: string;
+  shippingPaid?: boolean;
+  shippingPaidAt?: string;
   items: OrderItem[];
   legacyLocked: boolean;
   hasOverride?: boolean;

@@ -7,9 +7,12 @@ export async function POST(request: Request) {
   if (!(await isAuthenticated())) {
     return NextResponse.json({ ok: false, message: "Sesi berakhir. Login lagi." }, { status: 401 });
   }
+  if (Number(request.headers.get("content-length") || 0) > 256_000) {
+    return NextResponse.json({ ok: false, message: "Data yang dikirim terlalu besar." }, { status: 413 });
+  }
 
   const body = await request.json().catch(() => ({}));
-  const action = String(body.action || "snapshot");
+  const action = String(body.action || "snapshot").slice(0, 80);
   const endpoint = process.env.APPS_SCRIPT_URL;
   const sharedSecret = process.env.APPS_SCRIPT_SECRET;
 

@@ -429,7 +429,7 @@ function Login({ onSuccess }: { onSuccess: () => void }) {
     if (response.ok) onSuccess(); else setError(data.message || "Login gagal.");
     setBusy(false);
   }
-  return <main className="login-page"><section className="login-panel"><div className="login-brand"><div className="brand-mark large">B</div><div><span>PERSONAL BQQT</span><strong>PO CONTROL</strong></div></div><div className="login-copy"><p>ADMIN WORKSPACE / 0293</p><h1>Batch masuk.<br/>Data tetap rapi.</h1></div><div className="login-stripes" aria-hidden="true"><i/><i/><i/><i/></div></section><section className="login-form-wrap"><form className="login-form" onSubmit={submit}><div><span className="kicker">SECURE AREA</span><h2>Masuk dashboard</h2></div><label>Username<input name="username" autoComplete="username" defaultValue="bqqtadmin" required /></label><label>Password<input name="password" type="password" autoComplete="current-password" required /></label>{error && <div className="error-box">{error}</div>}<button className="button primary wide" disabled={busy}>{busy ? "Memeriksa…" : "Masuk"}</button></form></section></main>;
+  return <main className="login-page"><section className="login-panel"><div className="login-brand"><div className="brand-mark large">B</div><div><span>PERSONAL BQQT</span><strong>PO CONTROL</strong></div></div><div className="login-copy"><p>ADMIN WORKSPACE / 0293</p><h1>Batch masuk.<br/>Data tetap rapi.</h1></div><div className="login-stripes" aria-hidden="true"><i/><i/><i/><i/></div></section><section className="login-form-wrap"><form className="login-form" onSubmit={submit}><div><span className="kicker">SECURE AREA</span><h2>Masuk dashboard</h2></div><label>Username<input name="username" autoComplete="username" required /></label><label>Password<input name="password" type="password" autoComplete="current-password" required /></label>{error && <div className="error-box">{error}</div>}<button className="button primary wide" disabled={busy}>{busy ? "Memeriksa…" : "Masuk"}</button></form></section></main>;
 }
 
 function PageTitle({ kicker, title, actions }: { kicker: string; title: string; copy: string; actions?: React.ReactNode }) {
@@ -494,6 +494,7 @@ function ActivityLog({ data }: { data: Snapshot }) {
 
 function orderBatchLabel(order: Order) { return order.batchLabel || `Batch ${order.batch}`; }
 function orderBatchGroup(order: Order) { return order.batchGroup || String(order.batch); }
+function canPrintLabel(order: Order) { return Boolean(order.labelUrl || (order.name?.trim() && order.address?.trim())); }
 function orderBatchRank(order: Order) { return orderBatchGroup(order) === "3S" ? 3.5 : Number(order.batch) || 0; }
 function orderBatchColor(group: string) {
   return ({ "1": "#ffff00", "2": "#ff9900", "3": "#fce5cd", "3S": "#00ffff" } as Record<string, string>)[group] || "#eaff00";
@@ -506,6 +507,7 @@ function Orders({ data, setData, flash, archiveLoading, archiveError, retryArchi
   const [preview, setPreview] = useState<{ order: Order; kind: "proof" | "label" } | null>(null);
   const [checked, setChecked] = useState<string[]>([]);
   const [downloading, setDownloading] = useState(false);
+  const [shippingPaidBusy, setShippingPaidBusy] = useState("");
   const allOrders = data.ordersAll?.length ? data.ordersAll : data.orders;
   const filtered = useMemo(() => allOrders.filter((order) => (source === "ALL" || (source === "FORM" ? order.source === "FORM" : order.source !== "FORM")) && `${order.name} ${order.email} ${order.article} ${order.country} ${order.note || ""} ${order.shipmentNote || ""} ${orderBatchLabel(order)} ${order.items.map((item) => item.stockType || "PO").join(" ")}`.toLowerCase().includes(query.toLowerCase())), [allOrders, query, source]);
   const groups = useMemo(() => {
@@ -517,8 +519,8 @@ function Orders({ data, setData, flash, archiveLoading, archiveError, retryArchi
     }
     return Array.from(grouped.values()).sort((a, b) => b.rank - a.rank);
   }, [filtered]);
-  const labelOrders = data.orders.filter((order) => order.labelUrl);
-  const filteredLabelIds = filtered.filter((order) => order.labelUrl).map((order) => order.id);
+  const labelOrders = data.orders.filter(canPrintLabel);
+  const filteredLabelIds = filtered.filter(canPrintLabel).map((order) => order.id);
   const allFilteredChecked = filteredLabelIds.length > 0 && filteredLabelIds.every((id) => checked.includes(id));
   async function save(order: Order) {
     const normalized = { ...order, article: order.items.map((item) => item.article).join(", "), size: order.items.map((item) => item.size).join(", "), qty: order.items.reduce((sum, item) => sum + Number(item.qty || 0), 0) };
@@ -544,8 +546,19 @@ function Orders({ data, setData, flash, archiveLoading, archiveError, retryArchi
   function toggleGroup(ids: string[]) {
     setChecked(ids.every((id) => checked.includes(id)) ? checked.filter((id) => !ids.includes(id)) : Array.from(new Set([...checked, ...ids])));
   }
+  async function toggleShippingPaid(order: Order) {
+    const paid = !order.shippingPaid;
+    setShippingPaidBusy(order.id);
+    try {
+      const result = await cms("setShippingPaid", { orderId: order.id, batch: order.batch, paid });
+      const update = (item: Order) => item.id === order.id ? { ...item, shippingPaid: Boolean(result.shippingPaid), shippingPaidAt: String(result.shippingPaidAt || "") } : item;
+      setData({ ...data, orders: data.orders.map(update), ordersAll: (data.ordersAll || []).map(update) });
+      flash(result.message || (paid ? "Ongkir ditandai sudah dibayar." : "Checklist ongkir dibatalkan."));
+    } catch (error) { flash(error instanceof Error ? error.message : "Checklist ongkir gagal disimpan."); }
+    finally { setShippingPaidBusy(""); }
+  }
   async function downloadLabels(orderIds: string[]) {
-    if (!orderIds.length) return flash("Pilih minimal satu order yang sudah punya label.");
+    if (!orderIds.length) return flash("Pilih minimal satu order yang alamatnya sudah lengkap.");
     setDownloading(true);
     try {
       const response = await fetch("/api/order-files", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ orderIds, batch: data.activeBatch }) });
@@ -562,18 +575,18 @@ function Orders({ data, setData, flash, archiveLoading, archiveError, retryArchi
     <PageTitle kicker="ORDER & SHIPMENT" title={`Semua order: ${allOrders.length} order.`} copy="" actions={<><a className="button outline" href={`/api/reports?type=orders&batch=${data.activeBatch}`}><Icon name="download"/>Recap Batch {data.activeBatch}</a><button className="button outline" disabled={!checked.length || downloading} onClick={() => downloadLabels(checked)}><Icon name="download"/>{downloading ? "Menyiapkan…" : `Download terpilih (${checked.length})`}</button><button className="button outline" disabled={!labelOrders.length || downloading} onClick={() => downloadLabels(labelOrders.map((order) => order.id))}><Icon name="download"/>Label Batch {data.activeBatch}</button><button className="button primary" onClick={createManual}><Icon name="plus"/>Input manual</button></>}/>
     {(archiveLoading || archiveError) && <div className={`archive-status ${archiveError ? "error" : ""}`}>{archiveLoading ? <><span className="loading-ring"/>Memuat arsip Batch 1–3…</> : <><span>!</span>{archiveError}<button onClick={retryArchive}>Coba lagi</button></>}</div>}
     <section className="panel order-filter-panel"><div className="table-toolbar"><div className="search-box"><Icon name="search"/><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Cari nama, artikel, batch, note…"/></div><div className="segmented"><button className={source === "ALL" ? "active" : ""} onClick={() => setSource("ALL")}>Semua</button><button className={source === "FORM" ? "active" : ""} onClick={() => setSource("FORM")}>Form</button><button className={source === "MANUAL" ? "active" : ""} onClick={() => setSource("MANUAL")}>Manual</button></div><label className="select-visible"><input type="checkbox" checked={allFilteredChecked} onChange={toggleAllFiltered}/>Pilih label terlihat</label></div></section>
-    <div className="order-batch-stack">{groups.map((group) => <OrderBatchTable key={group.key} group={group} checked={checked} onToggle={toggleOne} onToggleGroup={toggleGroup} onPreview={(order, kind) => setPreview({ order, kind })} onEdit={setSelected}/>)}</div>
+    <div className="order-batch-stack">{groups.map((group) => <OrderBatchTable key={group.key} group={group} checked={checked} paidBusy={shippingPaidBusy} onToggle={toggleOne} onToggleGroup={toggleGroup} onShippingPaid={toggleShippingPaid} onPreview={(order, kind) => setPreview({ order, kind })} onEdit={setSelected}/>)}</div>
     {filtered.length === 0 && <div className="panel empty-state">Tidak ada order yang cocok.</div>}
     {selected && <OrderEditor order={selected} products={data.products} onClose={() => setSelected(null)} onSave={save}/>} 
     {preview && <FilePreviewModal order={preview.order} kind={preview.kind} onClose={() => setPreview(null)}/>} 
   </>;
 }
 
-function OrderBatchTable({ group, checked, onToggle, onToggleGroup, onPreview, onEdit }: { group: { key: string; label: string; rank: number; color: string; orders: Order[] }; checked: string[]; onToggle: (id: string) => void; onToggleGroup: (ids: string[]) => void; onPreview: (order: Order, kind: "proof" | "label") => void; onEdit: (order: Order) => void }) {
-  const labelIds = group.orders.filter((order) => order.labelUrl).map((order) => order.id);
+function OrderBatchTable({ group, checked, paidBusy, onToggle, onToggleGroup, onShippingPaid, onPreview, onEdit }: { group: { key: string; label: string; rank: number; color: string; orders: Order[] }; checked: string[]; paidBusy: string; onToggle: (id: string) => void; onToggleGroup: (ids: string[]) => void; onShippingPaid: (order: Order) => void; onPreview: (order: Order, kind: "proof" | "label") => void; onEdit: (order: Order) => void }) {
+  const labelIds = group.orders.filter(canPrintLabel).map((order) => order.id);
   const itemCount = group.orders.reduce((sum, order) => sum + Number(order.qty || 0), 0);
   const groupChecked = labelIds.length > 0 && labelIds.every((id) => checked.includes(id));
-  return <section className="panel table-panel order-batch-panel"><div className="order-batch-head"><div><span className="batch-tag" style={{ background: group.color }}>{group.label}</span><b>{group.orders.length} order</b><span>{itemCount} item</span></div>{labelIds.length > 0 && <label><input type="checkbox" checked={groupChecked} onChange={() => onToggleGroup(labelIds)}/>Pilih label batch</label>}</div><div className="table-scroll"><table><thead><tr><th className="check-column"></th><th>Buyer</th><th>Sumber</th><th>Negara</th><th>Artikel</th><th>Size</th><th>Qty</th><th>Note Shipment</th><th>Bukti TF</th><th>Label</th><th></th></tr></thead><tbody>{group.orders.map((order) => <tr key={order.id}><td className="check-column"><input type="checkbox" disabled={!order.labelUrl} checked={checked.includes(order.id)} onChange={() => onToggle(order.id)} aria-label={`Pilih label ${order.name}`}/></td><td><b>{order.name}</b><span>{order.email}</span></td><td><span className="row-batch-tag" style={{ borderColor: group.color }}>{orderBatchLabel(order)}</span><span className={`source-pill ${order.source === "FORM" ? "auto" : "manual"}`}>{order.source}</span>{order.hasOverride ? <span className="locked-text">KOREKSI CMS</span> : order.legacyLocked && <span className="locked-text">SUMBER LAMA</span>}</td><td>{order.country}</td><td className="article-cell">{order.items.map((item, index) => <span className="item-line" key={`${item.article}-${item.size}-${index}`}>{item.qty}× {item.article}{item.stockType === "READY_STOCK" && <small className="item-type-pill">READY</small>}</span>)}</td><td>{order.items.map((item, index) => <b className="item-line" key={`${item.article}-${item.size}-${index}`}>{item.size || "—"}</b>)}</td><td>{order.qty}</td><td className="shipment-note-cell">{order.shipmentNote ? <span>{order.shipmentNote}</span> : "—"}</td><td>{order.proofUrl ? <button className="proof-link" onClick={() => onPreview(order, "proof")}><Icon name="external"/>Cek</button> : "—"}</td><td>{order.labelUrl ? <button className="table-link button-link" onClick={() => onPreview(order, "label")}>Cek label</button> : "—"}</td><td><button className="icon-button" onClick={() => onEdit(order)} aria-label={`${order.legacyLocked ? "Koreksi" : "Edit"} ${order.name}`}><Icon name="edit"/></button></td></tr>)}</tbody></table></div></section>;
+  return <section className="panel table-panel order-batch-panel"><div className="order-batch-head"><div><span className="batch-tag" style={{ background: group.color }}>{group.label}</span><b>{group.orders.length} order</b><span>{itemCount} item</span></div>{labelIds.length > 0 && <label><input type="checkbox" checked={groupChecked} onChange={() => onToggleGroup(labelIds)}/>Pilih label batch</label>}</div><div className="table-scroll"><table><thead><tr><th className="check-column"></th><th>Buyer</th><th>Sumber</th><th>Negara</th><th>Artikel</th><th>Size</th><th>Qty</th><th>Note Shipment</th><th>Ongkir</th><th>Bukti TF</th><th>Label</th><th></th></tr></thead><tbody>{group.orders.map((order) => <tr key={order.id}><td className="check-column"><input type="checkbox" disabled={!canPrintLabel(order)} checked={checked.includes(order.id)} onChange={() => onToggle(order.id)} aria-label={`Pilih label ${order.name}`}/></td><td><b>{order.name}</b><span>{order.email}</span></td><td><span className="row-batch-tag" style={{ borderColor: group.color }}>{orderBatchLabel(order)}</span><span className={`source-pill ${order.source === "FORM" ? "auto" : "manual"}`}>{order.source}</span>{order.hasOverride ? <span className="locked-text">KOREKSI CMS</span> : order.legacyLocked && <span className="locked-text">SUMBER LAMA</span>}</td><td>{order.country}</td><td className="article-cell">{order.items.map((item, index) => <span className="item-line" key={`${item.article}-${item.size}-${index}`}>{item.qty}× {item.article}{item.stockType === "READY_STOCK" && <small className="item-type-pill">READY</small>}</span>)}</td><td>{order.items.map((item, index) => <b className="item-line" key={`${item.article}-${item.size}-${index}`}>{item.size || "—"}</b>)}</td><td>{order.qty}</td><td className="shipment-note-cell">{order.shipmentNote ? <span>{order.shipmentNote}</span> : "—"}</td><td><label className={`shipping-paid-check ${order.shippingPaid ? "paid" : ""}`}><input type="checkbox" checked={Boolean(order.shippingPaid)} disabled={paidBusy === order.id} onChange={() => onShippingPaid(order)}/><span>{paidBusy === order.id ? "Simpan…" : order.shippingPaid ? "Lunas" : "Belum"}</span></label></td><td>{order.proofUrl ? <button className="proof-link" onClick={() => onPreview(order, "proof")}><Icon name="external"/>Cek</button> : "—"}</td><td>{canPrintLabel(order) ? <button className="table-link button-link" onClick={() => onPreview(order, "label")}>{order.labelUrl ? "Cek label" : "Buat label"}</button> : <span className="label-missing">Lengkapi alamat</span>}</td><td><button className="icon-button" onClick={() => onEdit(order)} aria-label={`${order.legacyLocked ? "Koreksi" : "Edit"} ${order.name}`}><Icon name="edit"/></button></td></tr>)}</tbody></table></div></section>;
 }
 
 function FilePreviewModal({ order, kind, onClose }: { order: Order; kind: "proof" | "label"; onClose: () => void }) {
