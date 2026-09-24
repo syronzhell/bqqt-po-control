@@ -97,6 +97,7 @@ export type FinanceTransaction = {
   fee: number;
   usdOut: number;
   status: string;
+  holdUntil?: string;
   paymentMethod?: string;
   orderId?: string;
   note?: string;

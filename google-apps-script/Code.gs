@@ -1,5 +1,5 @@
 /**
- * BQQT PO CONTROL v2.9.7 — automatic labels, shipping-payment checks, and security hardening.
+ * BQQT PO CONTROL v2.9.9 — automatic PayPal hold release after 21 days.
  *
  * SAFETY CONTRACT
  * - V1 and Batch 4 are READ ONLY.
@@ -30,6 +30,7 @@ var TABLES = {
   OVERRIDES: { name: "CMS_ORDER_OVERRIDES", headers: ["Legacy Order ID", "Batch No", "Name", "Email", "Phone", "Country", "Address", "Note", "Shipping Status", "Items JSON", "Updated At", "Shipment Note"] },
   CHECKS: { name: "CMS_ORDER_CHECKS", headers: ["Order ID", "Shipping Paid", "Paid At", "Updated At"] },
   FINANCE: { name: "CMS_FINANCE", headers: ["Transaction ID", "Date", "Batch No", "Label", "Category", "Currency", "IDR In", "IDR Out", "USD Gross", "PayPal Fee", "USD Out", "USD Net", "PayPal Status", "Payment Method", "Order ID", "Note", "Created At", "Corrected At"] },
+  FINANCE_DELETIONS: { name: "CMS_FINANCE_DELETIONS", headers: ["Transaction ID", "Deleted At", "Label", "Batch No"] },
   SETTINGS: { name: "CMS_SETTINGS", headers: ["Key", "Value", "Updated At"] },
   SOURCES: { name: "CMS_SOURCES", headers: ["Source", "File URL", "Access", "Purpose", "Registered At"] },
   PUSH: { name: "CMS_PUSH_SUBSCRIPTIONS", headers: ["Subscription ID", "Endpoint", "Keys JSON", "User Agent", "Active", "Created At", "Updated At"] },
@@ -37,7 +38,7 @@ var TABLES = {
 };
 
 function doGet() {
-  return json_({ ok: true, service: "BQQT PO CONTROL v2.9.7", status: "ready", safety: "legacy-read-only" });
+  return json_({ ok: true, service: "BQQT PO CONTROL v2.9.9", status: "ready", safety: "legacy-read-only" });
 }
 
 function doPost(e) {
@@ -56,6 +57,7 @@ function doPost(e) {
       case "updateOrder": result = updateOrder_(payload.order || {}); break;
       case "setShippingPaid": result = setShippingPaid_(payload); break;
       case "saveFinance": result = saveFinance_(payload.transaction || {}); break;
+      case "deleteFinance": result = deleteFinance_(payload); break;
       case "saveFinanceSettings": result = saveFinanceSettings_(payload); break;
       case "previewFinanceImport": result = previewFinanceImport_(payload); break;
       case "importLegacyFinance": result = importLegacyFinance_(payload); break;
@@ -125,18 +127,18 @@ function snapshot_(options) {
   var force = options && options.force === true;
   var cache = CacheService.getScriptCache();
   if (!force) {
-    var cached = cache.get("SNAPSHOT_V297_LIGHT");
+    var cached = cache.get("SNAPSHOT_V299_LIGHT");
     if (cached) { try { return JSON.parse(cached); } catch (ignore) {} }
   }
   var snapshotLock = LockService.getScriptLock();
   if (!snapshotLock.tryLock(8000)) {
-    var waitingCache = cache.get("SNAPSHOT_V297_LIGHT");
+    var waitingCache = cache.get("SNAPSHOT_V299_LIGHT");
     if (waitingCache) { try { return JSON.parse(waitingCache); } catch (ignoreWaiting) {} }
     throw new Error("Sinkronisasi sedang dipakai perangkat lain. Tekan Coba lagi.");
   }
   try {
     if (!force) {
-      var rechecked = cache.get("SNAPSHOT_V297_LIGHT");
+      var rechecked = cache.get("SNAPSHOT_V299_LIGHT");
       if (rechecked) { try { return JSON.parse(rechecked); } catch (ignoreRecheck) {} }
     }
     var props = PropertiesService.getScriptProperties();
@@ -186,7 +188,7 @@ function snapshot_(options) {
     deferred: { ordersAll: true, financeAll: true },
     connection: { configured: true, masterIndexUrl: master.getUrl(), message: "Batch 4 hybrid aktif. Keuangan diisi manual di CMS.", legacyReadOnly: true, cutoverAt: props.getProperty(CFG.CUTOVER_AT) || "" }
   };
-    try { cache.put("SNAPSHOT_V297_LIGHT", JSON.stringify(snapshot), 90); } catch (cacheError) { console.warn("Snapshot cache dilewati: " + cacheError.message); }
+    try { cache.put("SNAPSHOT_V299_LIGHT", JSON.stringify(snapshot), 90); } catch (cacheError) { console.warn("Snapshot cache dilewati: " + cacheError.message); }
     return snapshot;
   } finally {
     try { if (snapshotLock.hasLock()) snapshotLock.releaseLock(); } catch (ignoreRelease) {}
@@ -225,7 +227,9 @@ function ordersArchive_() {
 }
 
 function financeArchive_() {
-  return { ok: true, financeAll: readFinance_(ensureMaster_(), "ALL") };
+  var master = ensureMaster_();
+  releaseMaturePaypalHolds_(master);
+  return { ok: true, financeAll: readFinance_(master, "ALL") };
 }
 
 function createBatch_(payload) {
@@ -307,7 +311,7 @@ function setShippingPaid_(payload) {
   var paidAt = paid ? new Date() : "";
   var master = ensureMaster_();
   upsertRowById_(master.getSheetByName(TABLES.CHECKS.name), orderId, [orderId, paid, paidAt, new Date()]);
-  CacheService.getScriptCache().remove("SNAPSHOT_V297_LIGHT");
+  CacheService.getScriptCache().remove("SNAPSHOT_V299_LIGHT");
   logActivity_(master, "ORDER", paid ? "Ongkir ditandai lunas" : "Status ongkir dibatalkan", orderId, payload.batch || "", orderId, "CMS");
   return { ok: true, message: paid ? "Ongkir buyer ditandai sudah dibayar." : "Checklist pembayaran ongkir dibatalkan.", orderId: orderId, shippingPaid: paid, shippingPaidAt: paid ? paidAt.toISOString() : "" };
 }
@@ -422,6 +426,7 @@ function saveFinance_(transaction) {
   var isNewTransaction = !id || id.indexOf("NEW-") === 0;
   var isImportedCorrection = id.indexOf("FIN-IMPORT-") === 0;
   if (!id || id.indexOf("NEW-") === 0) id = "FIN-" + batchNo + "-" + Utilities.getUuid();
+  if (!isNewTransaction && financeWasDeleted_(master, id)) throw new Error("Transaksi ini sudah dihapus dari perangkat lain. Muat ulang dashboard.");
   var gross = financeAmount_(transaction.usdGross, 10000000, "USD bruto");
   var fee = financeAmount_(transaction.fee, 10000000, "Fee PayPal");
   var usdOut = financeAmount_(transaction.usdOut, 10000000, "USD keluar");
@@ -443,6 +448,37 @@ function saveFinance_(transaction) {
   upsertRowById_(master.getSheetByName(TABLES.FINANCE.name), id, row);
   logActivity_(master, "FINANCE", isNewTransaction ? "Transaksi ditambahkan" : "Transaksi diperbarui", String(transaction.label || ""), batchNo === 0 ? "1–3" : batchNo, id, "CMS");
   return { ok: true, message: (isImportedCorrection ? "Koreksi transaksi " : "Transaksi manual ") + (batchNo === 0 ? "Historis 1–3" : "Batch " + batchNo) + " tersimpan.", transactionId: id };
+}
+
+function financeWasDeleted_(master, id) {
+  var values = master.getSheetByName(TABLES.FINANCE_DELETIONS.name).getDataRange().getDisplayValues();
+  for (var r = 1; r < values.length; r++) if (String(values[r][0]) === String(id)) return true;
+  return false;
+}
+
+function deleteFinance_(payload) {
+  var id = String(payload.transactionId || "").trim();
+  if (!id || id.indexOf("NEW-") === 0 || id.length > 180 || !/^[a-zA-Z0-9._:-]+$/.test(id)) throw new Error("ID transaksi tidak valid.");
+  var master = ensureMaster_();
+  var sheet = master.getSheetByName(TABLES.FINANCE.name);
+  var lock = LockService.getScriptLock();
+  var deleted = null;
+  try {
+    lock.waitLock(10000);
+    var values = sheet.getDataRange().getDisplayValues();
+    for (var r = 1; r < values.length; r++) {
+      if (String(values[r][0]) !== id) continue;
+      deleted = { label: values[r][3] || "Tanpa nama", batch: Number(values[r][2]) || 0 };
+      sheet.deleteRow(r + 1);
+      upsertRowById_(master.getSheetByName(TABLES.FINANCE_DELETIONS.name), id, [id, new Date(), deleted.label, deleted.batch]);
+      break;
+    }
+  } finally {
+    try { if (lock.hasLock()) lock.releaseLock(); } catch (ignore) {}
+  }
+  if (!deleted) throw new Error("Transaksi tidak ditemukan atau sudah dihapus.");
+  logActivity_(master, "FINANCE", "Transaksi dihapus", deleted.label, deleted.batch === 0 ? "1–3" : deleted.batch, id, "CMS");
+  return { ok: true, message: "Transaksi " + deleted.label + " berhasil dihapus.", transactionId: id };
 }
 
 function financeAmount_(value, maximum, label) {
@@ -675,16 +711,25 @@ function previewFinanceImport_(payload) {
 
 function importLegacyFinance_(payload) {
   var parsed = readLegacyFinanceImport_(payload.financeSheetUrl);
-  var sheet = ensureMaster_().getSheetByName(TABLES.FINANCE.name);
+  var master = ensureMaster_();
+  var sheet = master.getSheetByName(TABLES.FINANCE.name);
   var existingValues = sheet.getDataRange().getValues();
   var existing = {};
   for (var e = 1; e < existingValues.length; e++) if (existingValues[e][0]) existing[String(existingValues[e][0])] = e;
+  var deletedValues = master.getSheetByName(TABLES.FINANCE_DELETIONS.name).getDataRange().getDisplayValues();
+  var deletedIds = {};
+  for (var d = 1; d < deletedValues.length; d++) if (deletedValues[d][0]) deletedIds[String(deletedValues[d][0])] = true;
   var added = 0;
   var repaired = 0;
   var unchanged = 0;
+  var skippedDeleted = 0;
   var output = [];
   for (var i = 0; i < parsed.rows.length; i++) {
     var item = parsed.rows[i];
+    if (deletedIds[item.id]) {
+      skippedDeleted += 1;
+      continue;
+    }
     var importedRow = [
       item.id, new Date(item.date + "T00:00:00"), item.batch, item.label, item.type, item.currency,
       item.idrIn, item.idrOut, item.usdGross, item.fee, item.usdOut, item.usdGross - item.fee,
@@ -717,13 +762,14 @@ function importLegacyFinance_(payload) {
     sheet.getRange(2, 1, existingValues.length - 1, TABLES.FINANCE.headers.length).setValues(existingValues.slice(1));
   }
   if (output.length) sheet.getRange(sheet.getLastRow() + 1, 1, output.length, TABLES.FINANCE.headers.length).setValues(output);
-  logActivity_(ensureMaster_(), "IMPORT", "Import keuangan selesai", added + " baru · " + repaired + " diperbaiki", "1–4", "FINANCE_IMPORT", "CMS");
+  logActivity_(master, "IMPORT", "Import keuangan selesai", added + " baru · " + repaired + " diperbaiki · " + skippedDeleted + " tetap dihapus", "1–4", "FINANCE_IMPORT", "CMS");
   return {
     ok: true,
-    message: added + " transaksi ditambah, " + repaired + " transaksi impor diperbaiki, " + unchanged + " sudah benar. Transaksi manual CMS tidak disentuh.",
+    message: added + " transaksi ditambah, " + repaired + " transaksi impor diperbaiki, " + unchanged + " sudah benar, " + skippedDeleted + " tetap dihapus. Transaksi manual CMS tidak disentuh.",
     imported: added,
     repaired: repaired,
     unchanged: unchanged,
+    skippedDeleted: skippedDeleted,
     totalSourceRows: parsed.rows.length
   };
 }
@@ -831,7 +877,7 @@ function setBatchStatus_(payload) {
 }
 
 function logActivity_(master, type, title, detail, batchNo, referenceId, source) {
-  try { CacheService.getScriptCache().remove("SNAPSHOT_V297_LIGHT"); } catch (ignoreCache) {}
+  try { CacheService.getScriptCache().remove("SNAPSHOT_V299_LIGHT"); } catch (ignoreCache) {}
   var lock = LockService.getScriptLock();
   try {
     if (!lock.tryLock(5000)) return;
@@ -881,12 +927,13 @@ function ensureMaster_() {
     props.setProperty(CFG.MASTER_ID, book.getId());
     created = true;
   }
-  if (created || props.getProperty(CFG.SCHEMA_VERSION) !== "297") {
+  if (created || props.getProperty(CFG.SCHEMA_VERSION) !== "299") {
     var names = Object.keys(TABLES);
     for (var i = 0; i < names.length; i++) ensureTable_(book, TABLES[names[i]]);
     var blank = book.getSheetByName("Sheet1");
     if (blank && book.getSheets().length > 1 && blank.getLastRow() === 0) book.deleteSheet(blank);
-    props.setProperty(CFG.SCHEMA_VERSION, "297");
+    ensurePaypalReleaseTrigger_();
+    props.setProperty(CFG.SCHEMA_VERSION, "299");
   }
   return book;
 }
@@ -1252,6 +1299,54 @@ function readLegacyHistoryStats_(sheetId) {
   }
 }
 
+function paypalHoldReleaseAt_(value) {
+  if (!(value instanceof Date) || isNaN(value.getTime())) return null;
+  var release = new Date(value.getTime());
+  release.setHours(0, 0, 0, 0);
+  release.setDate(release.getDate() + 21);
+  return release;
+}
+
+function ensurePaypalReleaseTrigger_() {
+  try {
+    var triggers = ScriptApp.getProjectTriggers();
+    for (var i = 0; i < triggers.length; i++) if (triggers[i].getHandlerFunction() === "runPaypalHoldRelease_") return;
+    ScriptApp.newTrigger("runPaypalHoldRelease_").timeBased().atHour(1).everyDays(1).create();
+  } catch (error) {
+    console.warn("Trigger PayPal harian belum dibuat: " + error.message);
+  }
+}
+
+function runPaypalHoldRelease_() {
+  return releaseMaturePaypalHolds_(ensureMaster_());
+}
+
+function releaseMaturePaypalHolds_(master) {
+  var sheet = master.getSheetByName(TABLES.FINANCE.name);
+  if (!sheet || sheet.getLastRow() < 2) return 0;
+  var lock = LockService.getScriptLock();
+  var released = [];
+  try {
+    if (!lock.tryLock(2000)) return 0;
+    var range = sheet.getDataRange();
+    var display = range.getDisplayValues();
+    var raw = range.getValues();
+    var now = new Date();
+    for (var r = 1; r < display.length; r++) {
+      var status = String(display[r][12] || "").toUpperCase();
+      var method = String(display[r][13] || "").toUpperCase();
+      var releaseAt = paypalHoldReleaseAt_(raw[r][1]);
+      if (status !== "DITAHAN" || method !== "PAYPAL" || !releaseAt || now < releaseAt) continue;
+      sheet.getRange(r + 1, 13).setValue("AVAILABLE");
+      released.push(display[r][3] || display[r][0] || "Transaksi PayPal");
+    }
+  } finally {
+    try { if (lock.hasLock()) lock.releaseLock(); } catch (ignore) {}
+  }
+  if (released.length) logActivity_(master, "FINANCE", "Hold PayPal otomatis available", released.length + " transaksi melewati 21 hari", "ALL", "PAYPAL_AUTO_RELEASE", "SYSTEM");
+  return released.length;
+}
+
 function readFinance_(master, batchNo) {
   var transactions = readMasterFinance_(master, batchNo);
   var totals = { idrIncome: 0, idrExpense: 0, idrBalance: 0, usdGross: 0, paypalFee: 0, usdOut: 0, usdNet: 0, usdBalance: 0, usdHeld: 0, usdAvailable: 0 };
@@ -1278,11 +1373,14 @@ function readMasterFinance_(master, batchNo) {
   var out = [];
   for (var r = 1; r < rows.length; r++) {
     if (String(batchNo) !== "ALL" && Number(rows[r][2]) !== Number(batchNo)) continue;
+    var transactionDate = rawRows[r][1] instanceof Date ? rawRows[r][1] : null;
+    var releaseAt = String(rows[r][13] || "").toUpperCase() === "PAYPAL" && String(rows[r][12] || "").toUpperCase() === "DITAHAN" ? paypalHoldReleaseAt_(transactionDate) : null;
+    var effectiveStatus = releaseAt && new Date() >= releaseAt ? "AVAILABLE" : (rows[r][12] || "-");
     out.push({
-      id: rows[r][0], date: rawRows[r][1] instanceof Date ? Utilities.formatDate(rawRows[r][1], Session.getScriptTimeZone(), "yyyy-MM-dd") : rows[r][1], batch: Number(rows[r][2]), label: rows[r][3], type: rows[r][4],
+      id: rows[r][0], date: transactionDate ? Utilities.formatDate(transactionDate, Session.getScriptTimeZone(), "yyyy-MM-dd") : rows[r][1], batch: Number(rows[r][2]), label: rows[r][3], type: rows[r][4],
       currency: rows[r][5] || "IDR", idrIn: numberFromDisplay_(rows[r][6]), idrOut: numberFromDisplay_(rows[r][7]),
       usdGross: numberFromDisplay_(rows[r][8]), fee: numberFromDisplay_(rows[r][9]), usdOut: numberFromDisplay_(rows[r][10]),
-      status: rows[r][12] || "-", paymentMethod: rows[r][13] || "Manual", orderId: rows[r][14] || "", note: rows[r][15] || "", correctedAt: rows[r][17] || "", legacyLocked: false
+      status: effectiveStatus, holdUntil: effectiveStatus === "DITAHAN" && releaseAt ? Utilities.formatDate(releaseAt, Session.getScriptTimeZone(), "yyyy-MM-dd") : "", paymentMethod: rows[r][13] || "Manual", orderId: rows[r][14] || "", note: rows[r][15] || "", correctedAt: rows[r][17] || "", legacyLocked: false
     });
   }
   return out;

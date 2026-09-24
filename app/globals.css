@@ -59,6 +59,9 @@ a { color: inherit; text-decoration: none; }
 .button.primary:hover { box-shadow: 1px 1px 0 var(--ink); transform: translate(2px, 2px); }
 .button.ghost { color: var(--ink); background: transparent; border-color: var(--line); }
 .button.outline { color: var(--ink); background: white; border-color: var(--ink); }
+.button.danger-button { color: #9b1c1c; background: white; border-color: #d77b7b; }
+.button.danger-button:hover { color: white; background: #b42323; border-color: #b42323; }
+.button.danger-button.solid { color: white; background: #b42323; border-color: #8f1717; box-shadow: 3px 3px 0 #661010; }
 .button.wide { width: 100%; }
 .button.small { min-height: 36px; padding: 0 12px; font-size: .74rem; }
 .notification-button.notification-on { color: #00343b; background: var(--cyan); border-color: #00899d; }
@@ -201,6 +204,7 @@ td > span:not(.source-pill) { margin-top: 3px; color: #888; font-size: .68rem; }
 .inline-proof-link { display: inline-block; margin-top: 7px; color: #084c54; font-size: .67rem; font-weight: 900; text-decoration: underline; text-underline-offset: 3px; }
 .transaction-edit-link { display: inline-block; margin-top: 7px; padding: 0; color: #543e00; background: transparent; border: 0; border-bottom: 1px solid currentColor; font-size: .66rem; font-weight: 900; cursor: pointer; }
 .correction-pill { display: inline-flex !important; width: fit-content; margin-top: 6px !important; padding: 3px 6px; color: #4b3a00 !important; background: #fff2a8; border: 1px solid #d8be37; border-radius: 20px; font-family: ui-monospace, monospace; font-size: .55rem !important; font-weight: 900; }
+.hold-release-date { margin-top: 6px !important; color: #8a5700 !important; font-family: ui-monospace, monospace; font-size: .56rem !important; font-weight: 800; white-space: nowrap; }
 .shipping-paid-check { display: inline-flex; min-width: 74px; align-items: center; gap: 7px; padding: 7px 9px; color: #7b4a00; background: #fff4dd; border: 1px solid #e7c78a; border-radius: 999px; font-size: .64rem; font-weight: 900; cursor: pointer; white-space: nowrap; }
 .shipping-paid-check.paid { color: #064d2b; background: #dfffe8; border-color: #83d5a0; }
 .shipping-paid-check input { width: 15px; height: 15px; margin: 0; accent-color: #16834b; cursor: pointer; }
@@ -222,6 +226,11 @@ td > span:not(.source-pill) { margin-top: 3px; color: #888; font-size: .68rem; }
 .drawer-head h2 { margin: 7px 0 0; font-size: 1.65rem; letter-spacing: -.04em; }
 .drawer .form-grid { margin-top: 21px; }
 .drawer-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: auto; padding-top: 28px; }
+.drawer-actions > .danger-button:first-child { margin-right: auto; }
+.delete-confirmation { display: flex; align-items: flex-start; gap: 12px; margin-top: 18px; padding: 14px; color: #761b1b; background: #fff0f0; border: 1px solid #e3a0a0; border-radius: 12px; }
+.delete-confirmation > span { display: grid; flex: 0 0 auto; width: 34px; height: 34px; place-items: center; color: white; background: #b42323; border-radius: 10px; }
+.delete-confirmation b { font-size: .78rem; }
+.delete-confirmation p { margin: 4px 0 0; color: #8b4a4a; font-size: .68rem; line-height: 1.5; }
 .file-modal-backdrop { z-index: 140; align-items: center; justify-content: center; padding: 24px; }
 .file-modal { display: flex; width: min(980px, 100%); height: min(820px, calc(100vh - 48px)); flex-direction: column; padding: 22px; background: white; border: 1px solid #d7d7d0; border-radius: 20px; box-shadow: 0 25px 80px #0006; animation: modal-pop .16s ease-out; }
 .file-preview-frame { flex: 1; min-height: 360px; margin-top: 16px; overflow: hidden; background: #e5e5e0; border: 1px solid var(--line); border-radius: 8px; }
@@ -431,6 +440,8 @@ td > span:not(.source-pill) { margin-top: 3px; color: #888; font-size: .68rem; }
   .topbar { min-height: 68px; padding: 0 15px; backdrop-filter: none; }
   .crumb { display: none; }
   .page-wrap { padding: 26px 15px 50px; }
+  .drawer-actions { flex-wrap: wrap; }
+  .drawer-actions > .danger-button:first-child { width: 100%; margin-right: 0; }
   .page-title { align-items: flex-start; flex-direction: column; }
   .title-actions { width: 100%; flex-wrap: wrap; }
   .page-title h1 { font-size: 2.65rem; }

@@ -13,7 +13,7 @@ test("Vercel environment contract is complete", () => {
 
 test("Apps Script exposes all CMS actions", () => {
   const code = read("google-apps-script/Code.gs");
-  for (const action of ["snapshot", "registerSources", "createBatch", "saveManualOrder", "updateOrder", "setShippingPaid", "saveFinance", "saveFinanceSettings", "previewFinanceImport", "importLegacyFinance", "setBatchStatus"]) {
+  for (const action of ["snapshot", "registerSources", "createBatch", "saveManualOrder", "updateOrder", "setShippingPaid", "saveFinance", "deleteFinance", "saveFinanceSettings", "previewFinanceImport", "importLegacyFinance", "setBatchStatus"]) {
     assert.match(code, new RegExp(`case \\\"${action}\\\"`));
   }
   assert.match(code, /CMS_SHARED_SECRET/);
@@ -175,7 +175,7 @@ test("mobile startup defers heavy order and finance archives", () => {
   const worker = read("public/sw.js");
   assert.match(code, /case "ordersArchive"/);
   assert.match(code, /case "financeArchive"/);
-  assert.match(code, /SNAPSHOT_V297_LIGHT/);
+  assert.match(code, /SNAPSHOT_V299_LIGHT/);
   assert.match(code, /deferred: \{ ordersAll: true, financeAll: true \}/);
   assert.doesNotMatch(code.match(/function snapshot_\(options\)[\s\S]*?function emptySnapshot_/)[0], /readLegacyHistoryOrders_/);
   assert.match(page, /loadOrdersArchive/);
@@ -292,13 +292,44 @@ test("historical finance corrections are editable and protected from re-import",
   assert.match(code, /"Created At", "Corrected At"/);
   assert.match(code, /isImportedCorrection/);
   assert.match(code, /existingValues\[rowIndex\]\[17\]/);
-  assert.match(code, /CFG\.SCHEMA_VERSION\) !== "297"/);
+  assert.match(code, /CFG\.SCHEMA_VERSION\) !== "299"/);
   assert.match(code, /Koreksi transaksi/);
   assert.match(page, /KOREKSI HISTORIS/);
   assert.match(page, /Edit transaksi/);
   assert.match(page, /KOREKSI CMS/);
   assert.match(styles, /\.transaction-edit-link/);
   assert.match(styles, /\.correction-pill/);
+});
+
+test("finance transactions can be deleted safely and stay deleted after re-import", () => {
+  const code = read("google-apps-script/Code.gs");
+  const page = read("app/page.tsx");
+  const styles = read("app/globals.css");
+  assert.match(code, /case "deleteFinance"/);
+  assert.match(code, /function deleteFinance_/);
+  assert.match(code, /CMS_FINANCE_DELETIONS/);
+  assert.match(code, /if \(deletedIds\[item\.id\]\)/);
+  assert.match(code, /"Transaksi dihapus"/);
+  assert.match(page, /Ya, hapus permanen/);
+  assert.match(page, /cms\("deleteFinance"/);
+  assert.match(styles, /\.delete-confirmation/);
+  assert.match(styles, /\.danger-button/);
+});
+
+test("PayPal holds become available automatically after 21 days", () => {
+  const code = read("google-apps-script/Code.gs");
+  const page = read("app/page.tsx");
+  const types = read("lib/types.ts");
+  assert.match(code, /function paypalHoldReleaseAt_/);
+  assert.match(code, /release\.setDate\(release\.getDate\(\) \+ 21\)/);
+  assert.match(code, /function releaseMaturePaypalHolds_/);
+  assert.match(code, /function ensurePaypalReleaseTrigger_/);
+  assert.match(code, /timeBased\(\)\.atHour\(1\)\.everyDays\(1\)/);
+  assert.match(code, /method !== "PAYPAL"/);
+  assert.match(code, /setValue\("AVAILABLE"\)/);
+  assert.match(code, /Hold PayPal otomatis available/);
+  assert.match(page, /Auto available/);
+  assert.match(types, /holdUntil\?: string/);
 });
 
 test("admin surface fails closed and includes basic brute-force protection", () => {

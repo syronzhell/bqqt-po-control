@@ -1,4 +1,4 @@
-type IconName = "grid" | "layers" | "orders" | "money" | "activity" | "plus" | "settings" | "sync" | "search" | "external" | "edit" | "close" | "check" | "logout" | "menu" | "form" | "sheet" | "box" | "download" | "bell";
+type IconName = "grid" | "layers" | "orders" | "money" | "activity" | "plus" | "settings" | "sync" | "search" | "external" | "edit" | "trash" | "close" | "check" | "logout" | "menu" | "form" | "sheet" | "box" | "download" | "bell";
 
 const paths: Record<IconName, React.ReactNode> = {
   grid: <><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></>,
@@ -12,6 +12,7 @@ const paths: Record<IconName, React.ReactNode> = {
   search: <><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></>,
   external: <><path d="M14 4h6v6M20 4l-9 9"/><path d="M18 13v7H4V6h7"/></>,
   edit: <><path d="m4 16-1 5 5-1L19 9l-4-4L4 16Z"/><path d="m13 7 4 4"/></>,
+  trash: <><path d="M4 7h16M9 7V4h6v3M6 7l1 14h10l1-14"/><path d="M10 11v6M14 11v6"/></>,
   close: <path d="m6 6 12 12M18 6 6 18"/>,
   check: <path d="m5 12 4 4L19 6"/>,
   logout: <><path d="M10 5H4v14h6M14 8l4 4-4 4M8 12h10"/></>,
