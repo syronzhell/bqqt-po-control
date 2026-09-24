@@ -1,5 +1,5 @@
 /**
- * BQQT PO CONTROL v2.10.0 — batch-specific production recap and editable generated Forms.
+ * BQQT PO CONTROL v2.12.3 — safe Form product sync for manual CMS orders.
  *
  * SAFETY CONTRACT
  * - V1 and Batch 4 are READ ONLY.
@@ -38,7 +38,7 @@ var TABLES = {
 };
 
 function doGet() {
-  return json_({ ok: true, service: "BQQT PO CONTROL v2.10.0", status: "ready", safety: "legacy-read-only" });
+  return json_({ ok: true, service: "BQQT PO CONTROL v2.12.3", status: "ready", safety: "legacy-read-only" });
 }
 
 function doPost(e) {
@@ -152,6 +152,17 @@ function snapshot_(options) {
   var active = 4;
   for (var i = 0; i < batches.length; i++) if (batches[i].status === "ACTIVE" && Number(batches[i].number)) active = Number(batches[i].number);
 
+  var productSync = { added: 0, message: "" };
+  if (force && active === 4) {
+    try {
+      var batch4FormId = props.getProperty(CFG.B4_FORM_ID);
+      if (batch4FormId) productSync = syncBatch4ProductsFromForm_(master, FormApp.openById(batch4FormId));
+    } catch (productSyncError) {
+      productSync.message = "Order berhasil disinkronkan, tetapi daftar artikel Form gagal dibaca: " + productSyncError.message;
+      console.warn(productSync.message);
+    }
+  }
+
   var legacyBatch4Orders = applyOrderChecks_(master, applyOrderOverrides_(master, readLegacyOrders_(b4SheetId, 4)));
   var masterStats = readMasterOrderStats_(master);
   var orders = applyOrderChecks_(master, readMasterOrders_(master, active));
@@ -186,6 +197,7 @@ function snapshot_(options) {
     financeSettings: readFinanceSettings_(master),
     activity: readActivity_(master, 150),
     deferred: { ordersAll: true, financeAll: true },
+    productSync: productSync,
     connection: { configured: true, masterIndexUrl: master.getUrl(), message: "Batch 4 hybrid aktif. Keuangan diisi manual di CMS.", legacyReadOnly: true, cutoverAt: props.getProperty(CFG.CUTOVER_AT) || "" }
   };
     try { cache.put("SNAPSHOT_V2100_LIGHT", JSON.stringify(snapshot), 90); } catch (cacheError) { console.warn("Snapshot cache dilewati: " + cacheError.message); }
@@ -202,7 +214,7 @@ function emptySnapshot_() {
     finance: { batch: 4, idrIncome: 0, idrExpense: 0, idrBalance: 0, usdGross: 0, paypalFee: 0, usdOut: 0, usdNet: 0, usdBalance: 0, usdHeld: 0, usdAvailable: 0, transactions: [] },
     financeAll: { batch: "ALL", idrIncome: 0, idrExpense: 0, idrBalance: 0, usdGross: 0, paypalFee: 0, usdOut: 0, usdNet: 0, usdBalance: 0, usdHeld: 0, usdAvailable: 0, transactions: [] },
     financeSettings: { usdIdrRate: 17000 },
-    activity: [],
+    activity: [], productSync: { added: 0, message: "" },
     deferred: { ordersAll: false, financeAll: false },
     connection: { configured: false, masterIndexUrl: "", message: "Sumber Google belum didaftarkan.", legacyReadOnly: true, cutoverAt: "" }
   };
@@ -994,12 +1006,35 @@ function saveProducts_(master, batchNo, products) {
 }
 
 function seedBatch4Products_(master, form) {
-  if (readProducts_(master, 4).length) return;
+  return syncBatch4ProductsFromForm_(master, form);
+}
+
+function syncBatch4ProductsFromForm_(master, form) {
   var choices = readFormChoices_(form, ["article", "artikel"]);
-  if (!choices.length) return;
-  var products = [];
-  for (var i = 0; i < choices.length; i++) products.push({ name: choices[i], priceIdr: 0, priceUsd: 0, sizes: ["M", "L", "XL", "XXL", "Other"] });
-  saveProducts_(master, 4, products);
+  if (!choices.length) throw new Error("Pilihan Article/Artikel tidak ditemukan di Form Batch 4.");
+  var formSizes = readFormChoices_(form, ["size", "ukuran"]);
+  if (!formSizes.length) formSizes = ["M", "L", "XL", "XXL", "Other"];
+
+  var existing = readProducts_(master, 4);
+  var seen = {};
+  for (var e = 0; e < existing.length; e++) seen[normalizeHeader_(existing[e].article)] = true;
+
+  var sheet = master.getSheetByName(TABLES.PRODUCTS.name);
+  var added = 0;
+  for (var i = 0; i < choices.length; i++) {
+    var article = String(choices[i] || "").trim();
+    var key = normalizeHeader_(article);
+    if (!key || seen[key]) continue;
+    var id = "PROD-4-FORM-" + Utilities.getUuid();
+    upsertRowById_(sheet, id, [id, 4, article, 0, 0, formSizes.join(", "), true, new Date()]);
+    seen[key] = true;
+    added++;
+  }
+  if (added) {
+    CacheService.getScriptCache().remove("SNAPSHOT_V2100_LIGHT");
+    logActivity_(master, "SYSTEM", "Artikel Form disinkronkan", added + " artikel baru ditambahkan ke dropdown manual", 4, "batch-4", "FORM");
+  }
+  return { added: added, message: added ? added + " artikel baru dari Form masuk ke dropdown manual." : "Data terbaru sudah sinkron. Tidak ada artikel Form baru." };
 }
 
 function readMasterOrders_(master, batchNo) {

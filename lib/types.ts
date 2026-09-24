@@ -139,6 +139,10 @@ export type Snapshot = {
   financeAll: FinanceSummary;
   financeSettings: FinanceSettings;
   activity: ActivityItem[];
+  productSync?: {
+    added: number;
+    message: string;
+  };
   deferred?: {
     ordersAll: boolean;
     financeAll: boolean;

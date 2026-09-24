@@ -248,6 +248,7 @@ export default function Home() {
     try {
       const data = await cms("snapshot", { force }) as Snapshot;
       applySnapshot(data);
+      if (force) flash(data.productSync?.message || "Data terbaru sudah disinkronkan.");
     } catch (error) {
       const message = error instanceof Error ? error.message : "Sinkronisasi gagal.";
       setLoadError(message);

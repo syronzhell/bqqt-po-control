@@ -282,6 +282,19 @@ test("manual orders support repeated item rows", () => {
   assert.match(code, /replaceItems_/);
 });
 
+test("forced sync appends new Batch 4 Form articles to the manual dropdown", () => {
+  const code = read("google-apps-script/Code.gs");
+  const page = read("app/page.tsx");
+  const types = read("lib/types.ts");
+  assert.match(code, /function syncBatch4ProductsFromForm_/);
+  assert.match(code, /if \(force && active === 4\)/);
+  assert.match(code, /readFormChoices_\(form, \["article", "artikel"\]\)/);
+  assert.match(code, /PROD-4-FORM-/);
+  assert.match(code, /artikel baru dari Form masuk ke dropdown manual/);
+  assert.match(page, /data\.productSync\?\.message/);
+  assert.match(types, /productSync\?/);
+});
+
 test("order and finance recap PDFs are authenticated and date-filtered", () => {
   const route = read("app/api/reports/route.ts");
   const page = read("app/page.tsx");

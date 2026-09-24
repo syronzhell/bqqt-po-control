@@ -1,4 +1,4 @@
-# BQQT PO Control v2.12.2 — Responsive UI Preview
+# BQQT PO Control v2.12.3 — Responsive UI Preview
 
 Cabang tampilan baru yang dibuat dari v2.10.0. Folder/deployment v2.10.0 tetap menjadi versi stabil dan tidak diubah. Backend Google Apps Script tetap kompatibel dengan v2.10.0.
 
@@ -25,6 +25,7 @@ CMS pribadi untuk mengelola preorder kaos per batch di Vercel.
 - Koreksi order lama disimpan sebagai override tanpa mengubah sumber.
 - Input manual satu buyer dengan banyak artikel, size, dan quantity.
 - Dropdown artikel mengikuti produk pada batch aktif.
+- Tombol Sync membaca pilihan Artikel dan Size terbaru dari Form Batch 4 lalu menambahkan produk baru ke dropdown manual tanpa mengubah Form maupun produk lama.
 - Generate Google Form baru per batch dari template Batch 4, lengkap dengan tombol Edit Form untuk mengganti foto artikel sebelum aktif.
 - Semua respons batch baru masuk ke satu Master.
 - Transaksi baru tetap diinput manual per batch.
