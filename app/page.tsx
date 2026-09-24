@@ -168,6 +168,16 @@ export default function Home() {
   const [financeArchiveLoaded, setFinanceArchiveLoaded] = useState(false);
   const [financeArchiveLoading, setFinanceArchiveLoading] = useState(false);
   const [financeArchiveError, setFinanceArchiveError] = useState("");
+  const [theme, setTheme] = useState<"light" | "dark">("light");
+  const [quickCreateOpen, setQuickCreateOpen] = useState(false);
+  const [pendingCreate, setPendingCreate] = useState<{ type: "order" | "finance"; token: number } | null>(null);
+
+  useEffect(() => {
+    const saved = window.localStorage.getItem("bqqt-theme");
+    const next = saved === "dark" || saved === "light" ? saved : window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+    setTheme(next);
+    document.documentElement.dataset.theme = next;
+  }, []);
 
   useEffect(() => {
     fetch("/api/auth/session", { cache: "no-store" })
@@ -294,6 +304,32 @@ export default function Home() {
     setSnapshot(null);
   }
 
+  function toggleTheme() {
+    const next = theme === "dark" ? "light" : "dark";
+    setTheme(next);
+    document.documentElement.dataset.theme = next;
+    window.localStorage.setItem("bqqt-theme", next);
+  }
+
+  function runCreate(type: "order" | "finance" | "batch") {
+    setQuickCreateOpen(false);
+    if (type === "batch") {
+      setGenerateOpen(true);
+      return;
+    }
+    setPendingCreate({ type, token: Date.now() });
+    setView(type === "order" ? "orders" : "finance");
+  }
+
+  function primaryAction() {
+    if (view === "orders") return runCreate("order");
+    if (view === "finance") return runCreate("finance");
+    if (view === "batches") return runCreate("batch");
+    setQuickCreateOpen(true);
+  }
+
+  const primaryLabel = view === "orders" ? "Order" : view === "finance" ? "Transaksi" : view === "batches" ? "Batch" : "Tambah";
+
   if (!authChecked) return <Splash />;
   if (!authenticated) return <Login onSuccess={() => setAuthenticated(true)} />;
 
@@ -321,7 +357,7 @@ export default function Home() {
       <main className="main-area">
         <header className="topbar">
           <div className="topbar-left"><button className="icon-button mobile-only" onClick={() => setMobileNav(true)} aria-label="Buka menu"><Icon name="menu" /></button><div className="mobile-brand mobile-only"><span>Dashboard</span><b>BQQT PO Control</b></div><span className="crumb">PERSONAL BQQT / <b>PO CONTROL</b></span></div>
-          <div className="top-actions"><NotificationButton flash={flash}/><button className="button ghost" onClick={() => refresh(true)} disabled={busy}><Icon name="sync" />{busy ? "Syncing…" : "Sync"}</button><button className="button primary" onClick={() => setGenerateOpen(true)}><Icon name="plus" />Generate batch</button></div>
+          <div className="top-actions"><button className="icon-button theme-toggle" onClick={toggleTheme} aria-label={theme === "dark" ? "Aktifkan mode terang" : "Aktifkan mode gelap"} title={theme === "dark" ? "Mode terang" : "Mode gelap"}><Icon name={theme === "dark" ? "sun" : "moon"}/></button><NotificationButton flash={flash}/><button className="button ghost" onClick={() => refresh(true)} disabled={busy}><Icon name="sync" />{busy ? "Syncing…" : "Sync"}</button><button className="button primary contextual-create" onClick={primaryAction}><Icon name="plus" />{primaryLabel}</button></div>
         </header>
 
         {notice && <div className="toast"><Icon name="check" />{notice}</div>}
@@ -329,18 +365,19 @@ export default function Home() {
           {!snapshot ? loadError ? <LoadFailure message={loadError} retry={() => refresh(true)}/> : <DashboardSkeleton /> : <>
             {view === "overview" && <Overview data={snapshot} syncing={busy} onSync={() => refresh(true)} onNavigate={(target) => target === "generate" ? setGenerateOpen(true) : setView(target)} />}
             {view === "batches" && <Batches data={snapshot} setData={setSnapshot} flash={flash} />}
-            {view === "orders" && <Orders data={snapshot} setData={setSnapshot} flash={flash} archiveLoading={ordersArchiveLoading} archiveError={ordersArchiveError} retryArchive={loadOrdersArchive} />}
-            {view === "finance" && (financeArchiveLoaded ? <Finance data={snapshot} setData={setSnapshot} flash={flash} /> : <DeferredPage title="Memuat keuangan…" error={financeArchiveError} loading={financeArchiveLoading} retry={loadFinanceArchive}/>)}
+            {view === "orders" && <Orders data={snapshot} setData={setSnapshot} flash={flash} archiveLoading={ordersArchiveLoading} archiveError={ordersArchiveError} retryArchive={loadOrdersArchive} createToken={pendingCreate?.type === "order" ? pendingCreate.token : 0} onCreateHandled={() => setPendingCreate(null)} />}
+            {view === "finance" && (financeArchiveLoaded ? <Finance data={snapshot} setData={setSnapshot} flash={flash} createToken={pendingCreate?.type === "finance" ? pendingCreate.token : 0} onCreateHandled={() => setPendingCreate(null)} /> : <DeferredPage title="Memuat keuangan…" error={financeArchiveError} loading={financeArchiveLoading} retry={loadFinanceArchive}/>)}
             {view === "activity" && <ActivityLog data={snapshot} />}
           </>}
         </div>
         {snapshot && generateOpen && <div className="modal-backdrop file-modal-backdrop" onMouseDown={() => setGenerateOpen(false)}><section className="drawer batch-generator-modal" onMouseDown={(event) => event.stopPropagation()}><div className="drawer-head modal-only-head"><div><span className="kicker">INPUT POPUP</span><h2>Generate batch baru</h2></div><button type="button" className="icon-button" onClick={() => setGenerateOpen(false)}><Icon name="close"/></button></div><GenerateBatch data={snapshot} setData={setSnapshot} navigate={(target) => { setGenerateOpen(false); setView(target); }} flash={flash}/></section></div>}
         {snapshot && view === "settings" && <div className="modal-backdrop file-modal-backdrop" onMouseDown={() => setView("overview")}><section className="drawer settings-modal" onMouseDown={(event) => event.stopPropagation()}><div className="drawer-head modal-only-head"><div><span className="kicker">INPUT POPUP</span><h2>Pengaturan koneksi Google</h2></div><button type="button" className="icon-button" onClick={() => setView("overview")}><Icon name="close"/></button></div><Settings data={snapshot} refresh={refresh} flash={flash}/></section></div>}
+        {quickCreateOpen && <div className="modal-backdrop quick-create-backdrop" onMouseDown={() => setQuickCreateOpen(false)}><section className="drawer quick-create-sheet" onMouseDown={(event) => event.stopPropagation()}><div className="drawer-head"><div><span className="kicker">AKSI CEPAT</span><h2>Tambah baru</h2></div><button type="button" className="icon-button" onClick={() => setQuickCreateOpen(false)}><Icon name="close"/></button></div><div className="quick-create-grid"><button onClick={() => runCreate("order")}><span className="shortcut-icon cyan"><Icon name="orders" size={24}/></span><b>Order</b><small>Input buyer manual</small></button><button onClick={() => runCreate("finance")}><span className="shortcut-icon green"><Icon name="money" size={24}/></span><b>Transaksi</b><small>Catat keuangan</small></button><button onClick={() => runCreate("batch")}><span className="shortcut-icon violet"><Icon name="layers" size={24}/></span><b>Batch</b><small>Buat batch PO</small></button></div></section></div>}
       </main>
       <nav className="mobile-bottom-nav mobile-only" aria-label="Navigasi utama">
         <button className={view === "overview" ? "active" : ""} onClick={() => setView("overview")}><Icon name="grid"/><span>Beranda</span></button>
         <button className={view === "orders" ? "active" : ""} onClick={() => setView("orders")}><Icon name="orders"/><span>Order</span></button>
-        <button className="bottom-create" onClick={() => setGenerateOpen(true)} aria-label="Generate batch"><span><Icon name="plus" size={24}/></span><b>Batch</b></button>
+        <button className="bottom-create" onClick={primaryAction} aria-label={`Tambah ${primaryLabel}`}><span><Icon name="plus" size={24}/></span><b>{primaryLabel}</b></button>
         <button className={view === "finance" ? "active" : ""} onClick={() => setView("finance")}><Icon name="money"/><span>Keuangan</span></button>
         <button className={mobileNav ? "active" : ""} onClick={() => setMobileNav(true)}><Icon name="menu"/><span>Menu</span></button>
       </nav>
@@ -530,7 +567,7 @@ function orderBatchColor(group: string) {
   return ({ "1": "#ffff00", "2": "#ff9900", "3": "#fce5cd", "3S": "#00ffff" } as Record<string, string>)[group] || "#eaff00";
 }
 
-function Orders({ data, setData, flash, archiveLoading, archiveError, retryArchive }: { data: Snapshot; setData: (data: Snapshot) => void; flash: (message: string) => void; archiveLoading: boolean; archiveError: string; retryArchive: () => void }) {
+function Orders({ data, setData, flash, archiveLoading, archiveError, retryArchive, createToken, onCreateHandled }: { data: Snapshot; setData: (data: Snapshot) => void; flash: (message: string) => void; archiveLoading: boolean; archiveError: string; retryArchive: () => void; createToken: number; onCreateHandled: () => void }) {
   const [query, setQuery] = useState("");
   const [source, setSource] = useState("ALL");
   const [selected, setSelected] = useState<Order | null>(null);
@@ -568,6 +605,11 @@ function Orders({ data, setData, flash, archiveLoading, archiveError, retryArchi
     const first = data.products[0];
     setSelected({ id: `NEW-${Date.now()}`, batch: data.activeBatch, batchLabel: `Batch ${data.activeBatch}`, batchGroup: String(data.activeBatch), source: "MANUAL", name: "", email: "", phone: "", address: "", country: "", article: first?.article || "", size: first?.sizes[0] || "M", qty: 1, shipping: "pending", note: "", shipmentNote: "", legacyLocked: false, items: [{ article: first?.article || "", size: first?.sizes[0] || "M", qty: 1, stockType: "PO" }] });
   }
+  useEffect(() => {
+    if (!createToken) return;
+    createManual();
+    onCreateHandled();
+  }, [createToken]);
   function toggleAllFiltered() {
     if (allFilteredChecked) setChecked(checked.filter((id) => !filteredLabelIds.includes(id)));
     else setChecked(Array.from(new Set([...checked, ...filteredLabelIds])));
@@ -677,7 +719,7 @@ function OrderEditor({ order, products, onClose, onSave }: { order: Order; produ
   </>;
 }
 
-function Finance({ data, setData, flash }: { data: Snapshot; setData: (data: Snapshot) => void; flash: (message: string) => void }) {
+function Finance({ data, setData, flash, createToken, onCreateHandled }: { data: Snapshot; setData: (data: Snapshot) => void; flash: (message: string) => void; createToken: number; onCreateHandled: () => void }) {
   const [selected, setSelected] = useState<FinanceTransaction | null>(null);
   const [importing, setImporting] = useState(false);
   const [filePreview, setFilePreview] = useState<Order | null>(null);
@@ -769,6 +811,12 @@ function Finance({ data, setData, flash }: { data: Snapshot; setData: (data: Sna
     setSelected({ id: `NEW-${Date.now()}`, date: new Date().toISOString().slice(0,10), batch, label: "", type: "Pendapatan", currency: "IDR", idrIn: 0, idrOut: 0, usdGross: 0, fee: 0, usdOut: 0, status: "-", paymentMethod: "Manual", orderId: "", note: "" });
   }
 
+  useEffect(() => {
+    if (!createToken) return;
+    newTransaction();
+    onCreateHandled();
+  }, [createToken]);
+
   return <>
     <PageTitle kicker="FINANCE REPORT" title="Keuangan BQQT." copy="Ringkasan bisnis, PayPal audit, modal, hutang, dan ledger transaksi dalam satu halaman." actions={<><a className="button outline" href={financeReportUrl}><Icon name="download"/>Recap PDF</a><button className="button outline" onClick={() => setImporting(true)}><Icon name="sheet"/>Import / perbaiki sheet lama</button><button className="button primary" onClick={newTransaction}><Icon name="plus"/>Tambah transaksi</button></>}/>
     <div className="manual-finance-banner"><b>MANUAL + IMPORT</b><span>Import ulang memperbaiki salinan ledger lama tanpa menyentuh transaksi manual CMS atau Google Form.</span></div>
@@ -809,7 +857,7 @@ function Finance({ data, setData, flash }: { data: Snapshot; setData: (data: Sna
 
     <details className="panel paypal-audit-panel" open={report.paypalAuditCount > 0}><summary><div><span className="eyebrow">PAYPAL AUDIT</span><h2>{report.paypalAuditCount ? `${report.paypalAuditCount} transaksi perlu dicek` : "Semua transaksi PayPal terbaca"}</h2></div><span>{report.paypalRows.length} baris PayPal</span></summary><div className="table-scroll"><table><thead><tr><th>Tanggal</th><th>Transaksi</th><th>Bruto</th><th>Fee</th><th>Neto</th><th>USD Keluar</th><th>Status</th><th>Audit</th><th>Edit</th></tr></thead><tbody>{report.paypalRows.map((item) => <tr key={`audit-${item.id}`}><td>{item.date}</td><td><b>{item.label}</b><span>{item.note || item.paymentMethod}</span><button className="transaction-edit-link" onClick={() => setSelected(item)}>Edit transaksi</button></td><td>{item.usdGross ? usd.format(item.usdGross) : "—"}</td><td>{item.fee ? usd.format(item.fee) : usd.format(0)}</td><td>{item.usdGross ? usd.format(item.usdGross - item.fee) : "—"}</td><td>{item.usdOut ? usd.format(item.usdOut) : "—"}</td><td><b>{item.status}</b>{item.holdUntil && <span>Auto available {item.holdUntil}</span>}</td><td><span className={`audit-pill ${item.needsAttention ? "warning" : "ok"}`}>{item.audit}</span></td><td><button className="icon-button" onClick={() => setSelected(item)} aria-label={`Edit ${item.label}`}><Icon name="edit"/></button></td></tr>)}</tbody></table></div>{report.paypalRows.length === 0 && <div className="empty-state">Belum ada transaksi PayPal pada filter ini.</div>}</details>
 
-    <section className="panel table-panel"><div className="panel-head padded"><div><span className="eyebrow">TRANSACTION LEDGER</span><h2>{visibleTransactions.length} transaksi</h2></div><span className="status-pill active">{filterLabel}</span></div><div className="table-scroll"><table><thead><tr><th>Tanggal</th><th>Batch</th><th>Transaksi</th><th>Kategori</th><th>Mata uang</th><th>IDR Masuk</th><th>IDR Keluar</th><th>USD Bruto</th><th>Fee</th><th>USD Keluar</th><th>Status</th><th></th></tr></thead><tbody>{visibleTransactions.map((item) => { const proofOrder = proofForTransaction(item); return <tr key={item.id}><td>{item.date}</td><td><span className="source-pill auto">{Number(item.batch) === 0 ? "1–3" : item.batch}</span></td><td><b>{item.label}</b><span>{item.paymentMethod || "Manual"}{item.note ? ` · ${item.note}` : ""}</span>{item.correctedAt && <span className="correction-pill">KOREKSI CMS</span>}<button className="transaction-edit-link" onClick={() => setSelected(item)}>Edit transaksi</button>{proofOrder && <button className="inline-proof-link button-link" onClick={() => setFilePreview(proofOrder)}>Cek bukti TF ↗</button>}</td><td>{item.type}</td><td><b>{item.currency}</b></td><td>{item.idrIn ? idr.format(item.idrIn) : "—"}</td><td>{item.idrOut ? idr.format(item.idrOut) : "—"}</td><td>{item.usdGross ? usd.format(item.usdGross) : "—"}</td><td>{item.fee ? usd.format(item.fee) : "—"}</td><td>{item.usdOut ? usd.format(item.usdOut) : "—"}</td><td><span className={`source-pill ${item.status === "DITAHAN" ? "manual" : "auto"}`}>{item.status}</span>{item.holdUntil && <span className="hold-release-date">Auto available {item.holdUntil}</span>}</td><td><button className="icon-button" onClick={() => setSelected(item)} aria-label={`Edit ${item.label}`}><Icon name="edit"/></button></td></tr>; })}</tbody></table></div>{visibleTransactions.length === 0 && <div className="empty-state">Belum ada transaksi pada kelompok ini.</div>}</section>
+    <section className="panel table-panel finance-ledger-panel"><div className="panel-head padded"><div><span className="eyebrow">TRANSACTION LEDGER</span><h2>{visibleTransactions.length} transaksi</h2></div><span className="status-pill active">{filterLabel}</span></div><div className="table-scroll"><table><thead><tr><th>Tanggal</th><th>Batch</th><th>Transaksi</th><th>Kategori</th><th>Mata uang</th><th>IDR Masuk</th><th>IDR Keluar</th><th>USD Bruto</th><th>Fee</th><th>USD Keluar</th><th>Status</th><th></th></tr></thead><tbody>{visibleTransactions.map((item) => { const proofOrder = proofForTransaction(item); return <tr key={item.id}><td>{item.date}</td><td><span className="source-pill auto">{Number(item.batch) === 0 ? "1–3" : item.batch}</span></td><td><b>{item.label}</b><span>{item.paymentMethod || "Manual"}{item.note ? ` · ${item.note}` : ""}</span>{item.correctedAt && <span className="correction-pill">KOREKSI CMS</span>}<button className="transaction-edit-link" onClick={() => setSelected(item)}>Edit transaksi</button>{proofOrder && <button className="inline-proof-link button-link" onClick={() => setFilePreview(proofOrder)}>Cek bukti TF ↗</button>}</td><td>{item.type}</td><td><b>{item.currency}</b></td><td>{item.idrIn ? idr.format(item.idrIn) : "—"}</td><td>{item.idrOut ? idr.format(item.idrOut) : "—"}</td><td>{item.usdGross ? usd.format(item.usdGross) : "—"}</td><td>{item.fee ? usd.format(item.fee) : "—"}</td><td>{item.usdOut ? usd.format(item.usdOut) : "—"}</td><td><span className={`source-pill ${item.status === "DITAHAN" ? "manual" : "auto"}`}>{item.status}</span>{item.holdUntil && <span className="hold-release-date">Auto available {item.holdUntil}</span>}</td><td><button className="icon-button" onClick={() => setSelected(item)} aria-label={`Edit ${item.label}`}><Icon name="edit"/></button></td></tr>; })}</tbody></table></div>{visibleTransactions.length === 0 && <div className="empty-state">Belum ada transaksi pada kelompok ini.</div>}</section>
     {selected && <TransactionEditor transaction={selected} batches={data.batches} orders={data.orders} onClose={() => setSelected(null)} onSave={save} onDelete={remove}/>} 
     {importing && <FinanceImporter onClose={() => setImporting(false)} onImported={async (message) => { await reload(); setImporting(false); flash(message); }} flash={flash}/>} 
     {filePreview && <FilePreviewModal order={filePreview} kind="proof" onClose={() => setFilePreview(null)}/>} 

@@ -169,6 +169,20 @@ test("icon dashboard keeps mobile quick access and bottom navigation", () => {
   assert.match(styles, /\.mobile-bottom-nav/);
 });
 
+test("responsive UI has contextual create actions and persistent dark mode", () => {
+  const page = read("app/page.tsx");
+  const styles = read("app/globals.css");
+  assert.match(page, /function primaryAction/);
+  assert.match(page, /runCreate\("order"\)/);
+  assert.match(page, /runCreate\("finance"\)/);
+  assert.match(page, /runCreate\("batch"\)/);
+  assert.match(page, /bqqt-theme/);
+  assert.match(page, /quick-create-sheet/);
+  assert.match(styles, /data-theme="dark"/);
+  assert.match(styles, /order-batch-panel tbody tr/);
+  assert.match(styles, /finance-ledger-panel tbody tr/);
+});
+
 test("initial loading is bounded and optimized for multiple devices", () => {
   const page = read("app/page.tsx");
   const bridge = read("lib/apps-script.ts");

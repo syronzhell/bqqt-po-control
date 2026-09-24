@@ -1,4 +1,4 @@
-# BQQT PO Control v2.11.0 — Icon Dashboard Preview
+# BQQT PO Control v2.12.0 — Responsive UI Preview
 
 Cabang tampilan baru yang dibuat dari v2.10.0. Folder/deployment v2.10.0 tetap menjadi versi stabil dan tidak diubah. Backend Google Apps Script tetap kompatibel dengan v2.10.0.
 
@@ -16,6 +16,9 @@ CMS pribadi untuk mengelola preorder kaos per batch di Vercel.
 ## Fitur
 
 - Dashboard batch, order, item, dan keuangan.
+- Tombol tambah di tengah bersifat kontekstual: Order membuka input order, Keuangan membuka transaksi, dan Batch PO membuka generator batch. Dari halaman lain tombol ini menampilkan menu aksi cepat.
+- Mode terang dan gelap tersimpan di perangkat tanpa mengubah data atau koneksi Google.
+- Tabel Order dan Keuangan berubah menjadi kartu ringkas di layar HP, sedangkan tampilan desktop tetap memakai tabel lengkap.
 - Arsip lama dibaca dari V1 lalu dipisahkan otomatis berdasarkan warna baris Shipment: kuning Batch 1, oranye Batch 2, oranye muda Batch 3, dan biru muda Batch 3 Susulan.
 - Order & Shipment menampilkan tabel terpisah per batch, lengkap dengan tag batch kecil, dengan batch terbaru selalu paling atas.
 - Batch 4 langsung aktif dalam mode hybrid aman.
