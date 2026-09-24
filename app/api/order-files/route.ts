@@ -55,40 +55,91 @@ async function generatedLabel(order: LabelOrder): Promise<RemoteFile> {
   const page = pdf.addPage([width, height]);
   const regular = await pdf.embedFont(StandardFonts.Helvetica);
   const bold = await pdf.embedFont(StandardFonts.HelveticaBold);
-  const margin = 14;
-  let y = height - 18;
-  const text = (value: string, size = 8, strong = false, gap = 3) => {
-    page.drawText(labelText(value), { x: margin, y, size, font: strong ? bold : regular, color: rgb(0.04, 0.04, 0.04), maxWidth: width - margin * 2 });
-    y -= size + gap;
+  const ink = rgb(0, 0, 0);
+  const paper = rgb(1, 1, 1);
+  const margin = 9;
+  const tableWidth = width - margin * 2;
+  const labelWidth = 48;
+  let y = height - 11;
+
+  const drawLines = (lines: string[], x: number, top: number, size: number, strong = false, leading = size + 1.7, maxWidth?: number) => {
+    lines.forEach((line, index) => page.drawText(labelText(line), { x, y: top - size - index * leading, size, font: strong ? bold : regular, color: ink, maxWidth }));
   };
-  const line = (gap = 8) => {
-    y -= 3;
-    page.drawLine({ start: { x: margin, y }, end: { x: width - margin, y }, thickness: 0.8, color: rgb(0.12, 0.12, 0.12) });
-    y -= gap;
+  const fit = (value: string, maxChars: number, limit: number) => wrapLabel(value, maxChars).slice(0, limit);
+  const drawInfoRow = (label: string, value: string, rowHeight: number, options: { size?: number; strong?: boolean; maxChars?: number; lines?: number } = {}) => {
+    const top = y;
+    page.drawRectangle({ x: margin, y: top - rowHeight, width: tableWidth, height: rowHeight, borderColor: ink, borderWidth: 0.75 });
+    page.drawLine({ start: { x: margin + labelWidth, y: top }, end: { x: margin + labelWidth, y: top - rowHeight }, thickness: 0.75, color: ink });
+    drawLines([label], margin + 4, top - 3, 5.3, true, 7, labelWidth - 8);
+    drawLines(fit(value || "-", options.maxChars || 33, options.lines || 1), margin + labelWidth + 4, top - 2, options.size || 7.5, options.strong, (options.size || 7.5) + 1.6, tableWidth - labelWidth - 8);
+    y -= rowHeight;
   };
 
-  page.drawRectangle({ x: 0, y: height - 34, width, height: 34, color: rgb(0.91, 1, 0) });
-  text("BQQT SHIPPING", 13, true, 4);
-  text(`BATCH ${order.batch} / ${order.id}`, 6.5, true, 9);
-  line(8);
-  text("SHIP TO", 6.5, true, 4);
-  for (const row of wrapLabel(order.name || "Buyer", 34)) text(row, 13, true, 3);
-  if (order.phone) text(order.phone, 8.5, true, 3);
-  if (order.email) text(order.email, 7, false, 5);
-  for (const row of wrapLabel(order.address || "ALAMAT BELUM DIISI", 42).slice(0, 5)) text(row, 8.5, false, 3);
-  if (order.country) text(order.country.toUpperCase(), 9, true, 5);
-  line(7);
-  text(`ITEMS / ${(order.items || []).reduce((sum, item) => sum + Number(item.qty || 0), 0)} PCS`, 6.5, true, 4);
-  for (const item of (order.items || []).slice(0, 6)) {
-    for (const row of wrapLabel(`${item.qty}x ${item.article} / ${item.size || "-"}${item.stockType === "READY_STOCK" ? " / READY" : ""}`, 46).slice(0, 2)) text(row, 7.2, false, 2.5);
+  // Pure monochrome header for direct thermal printing.
+  page.drawText("BQQT SHIPPING", { x: margin, y: y - 7, size: 7.4, font: bold, color: ink });
+  const reference = labelText(`BATCH ${order.batch} / ${order.id}`).slice(0, 39);
+  const referenceWidth = regular.widthOfTextAtSize(reference, 4.7);
+  page.drawText(reference, { x: Math.max(margin + 76, width - margin - referenceWidth), y: y - 6.5, size: 4.7, font: regular, color: ink });
+  y -= 13;
+
+  drawInfoRow("NAME", order.name || "BUYER", 21, { size: 11.5, strong: true, maxChars: 25 });
+  drawInfoRow("NUMBER", order.phone || "-", 17, { size: 8.5, strong: true, maxChars: 29 });
+  drawInfoRow("EMAIL", order.email || "-", 17, { size: 6.6, maxChars: 39 });
+  const address = [order.address || "ALAMAT BELUM DIISI", order.country || ""].filter(Boolean).join(", ");
+  drawInfoRow("ADDRESS", address, 43, { size: 7.2, maxChars: 39, lines: 4 });
+
+  y -= 13;
+  const itemCount = (order.items || []).reduce((sum, item) => sum + Number(item.qty || 0), 0);
+  page.drawText(`ORDER ITEMS / ${itemCount} PCS`, { x: margin, y, size: 6.2, font: bold, color: ink });
+  y -= 8;
+
+  const articleWidth = 137;
+  const sizeWidth = 43;
+  const qtyWidth = tableWidth - articleWidth - sizeWidth;
+  const headerHeight = 14;
+  page.drawRectangle({ x: margin, y: y - headerHeight, width: tableWidth, height: headerHeight, color: ink, borderColor: ink, borderWidth: 0.75 });
+  page.drawText("ARTICLE", { x: margin + 4, y: y - 9.5, size: 5.3, font: bold, color: paper });
+  page.drawText("SIZE", { x: margin + articleWidth + 13, y: y - 9.5, size: 5.3, font: bold, color: paper });
+  page.drawText("QTY", { x: margin + articleWidth + sizeWidth + 5, y: y - 9.5, size: 5.3, font: bold, color: paper });
+  y -= headerHeight;
+
+  const visibleItems = (order.items || []).slice(0, 5);
+  for (const item of visibleItems) {
+    const articleLines = fit(`${item.article}${item.stockType === "READY_STOCK" ? " [READY]" : ""}`, 31, 2);
+    const rowHeight = Math.max(22, articleLines.length * 8 + 7);
+    page.drawRectangle({ x: margin, y: y - rowHeight, width: tableWidth, height: rowHeight, borderColor: ink, borderWidth: 0.75 });
+    page.drawLine({ start: { x: margin + articleWidth, y }, end: { x: margin + articleWidth, y: y - rowHeight }, thickness: 0.75, color: ink });
+    page.drawLine({ start: { x: margin + articleWidth + sizeWidth, y }, end: { x: margin + articleWidth + sizeWidth, y: y - rowHeight }, thickness: 0.75, color: ink });
+    drawLines(articleLines, margin + 4, y - 3, 6.5, false, 8, articleWidth - 8);
+    const size = labelText(item.size || "-").slice(0, 12);
+    const sizeTextWidth = bold.widthOfTextAtSize(size, 6.7);
+    page.drawText(size, { x: margin + articleWidth + Math.max(3, (sizeWidth - sizeTextWidth) / 2), y: y - rowHeight / 2 - 2.4, size: 6.7, font: bold, color: ink, maxWidth: sizeWidth - 6 });
+    const quantity = String(Number(item.qty || 0));
+    const quantityWidth = bold.widthOfTextAtSize(quantity, 7.2);
+    page.drawText(quantity, { x: margin + articleWidth + sizeWidth + (qtyWidth - quantityWidth) / 2, y: y - rowHeight / 2 - 2.5, size: 7.2, font: bold, color: ink });
+    y -= rowHeight;
   }
-  if ((order.items || []).length > 6) text(`+ ${(order.items || []).length - 6} item lainnya`, 7, true, 3);
-  if (order.shipmentNote) {
-    line(6);
-    text("NOTE", 6.5, true, 3);
-    for (const row of wrapLabel(order.shipmentNote, 46).slice(0, 3)) text(row, 7.2, true, 2.5);
+  if (!visibleItems.length) {
+    page.drawRectangle({ x: margin, y: y - 22, width: tableWidth, height: 22, borderColor: ink, borderWidth: 0.75 });
+    page.drawText("ITEM BELUM DIISI", { x: margin + 4, y: y - 14, size: 6.5, font: bold, color: ink });
+    y -= 22;
   }
-  page.drawText(order.shippingPaid ? "ONGKIR: SUDAH DIBAYAR" : "ONGKIR: BELUM DICENTANG", { x: margin, y: 10, size: 6.5, font: bold, color: order.shippingPaid ? rgb(0.05, 0.35, 0.12) : rgb(0.55, 0.2, 0.05) });
+  if ((order.items || []).length > visibleItems.length) {
+    page.drawText(`+ ${(order.items || []).length - visibleItems.length} ITEM LAINNYA`, { x: margin + 4, y: y - 10, size: 5.8, font: bold, color: ink });
+    y -= 14;
+  }
+
+  if (order.shipmentNote && y > 42) {
+    y -= 8;
+    const noteLines = fit(order.shipmentNote, 46, 2);
+    page.drawRectangle({ x: margin, y: y - 27, width: tableWidth, height: 27, borderColor: ink, borderWidth: 0.75 });
+    page.drawText("NOTE", { x: margin + 4, y: y - 9, size: 5.3, font: bold, color: ink });
+    drawLines(noteLines, margin + 31, y - 2.5, 6.4, true, 7.8, tableWidth - 36);
+  }
+
+  const shippingStatus = order.shippingPaid ? "ONGKIR: SUDAH DIBAYAR" : "ONGKIR: BELUM DICENTANG";
+  page.drawLine({ start: { x: margin, y: 22 }, end: { x: width - margin, y: 22 }, thickness: 0.75, color: ink });
+  page.drawText(shippingStatus, { x: margin, y: 11.5, size: 6.4, font: bold, color: ink });
 
   return {
     orderId: order.id,

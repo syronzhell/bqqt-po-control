@@ -673,7 +673,48 @@ function OrderBatchTable({ group, checked, paidBusy, onToggle, onToggleGroup, on
 function FilePreviewModal({ order, kind, onClose }: { order: Order; kind: "proof" | "label"; onClose: () => void }) {
   const query = `orderId=${encodeURIComponent(order.id)}&batch=${order.batch}&kind=${kind}`;
   const title = kind === "proof" ? "Bukti transfer" : "Label pengiriman";
-  return <div className="modal-backdrop file-modal-backdrop" onMouseDown={onClose}><section className="file-modal" onMouseDown={(event) => event.stopPropagation()}><div className="drawer-head"><div><span className="kicker">FILE PREVIEW / {orderBatchLabel(order).toUpperCase()}</span><h2>{title} — {order.name}</h2></div><button type="button" className="icon-button" onClick={onClose}><Icon name="close"/></button></div><div className="file-preview-frame"><iframe src={`/api/order-files?${query}`} title={`${title} ${order.name}`}/></div><div className="drawer-actions"><button type="button" className="button ghost" onClick={onClose}>Tutup</button><a className="button primary" href={`/api/order-files?${query}&download=1`}><Icon name="download"/>Download {kind === "proof" ? "bukti" : "label"}</a></div></section></div>;
+  const endpoint = `/api/order-files?${query}`;
+  const [previewUrl, setPreviewUrl] = useState("");
+  const [mimeType, setMimeType] = useState("");
+  const [previewState, setPreviewState] = useState<"loading" | "ready" | "error">("loading");
+  const [previewError, setPreviewError] = useState("");
+
+  useEffect(() => {
+    const controller = new AbortController();
+    let objectUrl = "";
+    setPreviewUrl("");
+    setMimeType("");
+    setPreviewError("");
+    setPreviewState("loading");
+    fetch(endpoint, { cache: "no-store", credentials: "same-origin", signal: controller.signal })
+      .then(async (response) => {
+        if (!response.ok) {
+          const body = await response.json().catch(() => ({}));
+          throw new Error(body.message || `${title} gagal dimuat.`);
+        }
+        const blob = await response.blob();
+        if (!blob.size || /application\/json/i.test(blob.type)) throw new Error(`${title} kosong atau tidak valid.`);
+        objectUrl = URL.createObjectURL(blob);
+        setMimeType(blob.type || response.headers.get("Content-Type") || "application/octet-stream");
+        setPreviewUrl(objectUrl);
+        setPreviewState("ready");
+      })
+      .catch((error) => {
+        if (controller.signal.aborted) return;
+        setPreviewError(error instanceof Error ? error.message : `${title} gagal dimuat.`);
+        setPreviewState("error");
+      });
+    return () => {
+      controller.abort();
+      if (objectUrl) URL.revokeObjectURL(objectUrl);
+    };
+  }, [endpoint, title]);
+
+  return <div className="modal-backdrop file-modal-backdrop" onMouseDown={onClose}><section className="file-modal" onMouseDown={(event) => event.stopPropagation()}><div className="drawer-head"><div><span className="kicker">FILE PREVIEW / {orderBatchLabel(order).toUpperCase()}</span><h2>{title} — {order.name}</h2></div><button type="button" className="icon-button" onClick={onClose}><Icon name="close"/></button></div><div className={`file-preview-frame ${previewState}`}>
+    {previewState === "loading" && <div className="file-preview-message"><span className="loading-ring"/><b>Memuat {title.toLowerCase()}…</b></div>}
+    {previewState === "error" && <div className="file-preview-message error"><span>!</span><b>Preview gagal dibuka</b><p>{previewError}</p><a className="button outline small" href={`${endpoint}&download=1`}><Icon name="download"/>Coba download</a></div>}
+    {previewState === "ready" && previewUrl && (mimeType.startsWith("image/") ? <img src={previewUrl} alt={`${title} ${order.name}`}/> : <iframe src={previewUrl} title={`${title} ${order.name}`}/>)}
+  </div><div className="drawer-actions"><button type="button" className="button ghost" onClick={onClose}>Tutup</button>{previewUrl && <a className="button outline" href={previewUrl} target="_blank" rel="noreferrer"><Icon name="external"/>Buka penuh</a>}<a className="button primary" href={`${endpoint}&download=1`}><Icon name="download"/>Download {kind === "proof" ? "bukti" : "label"}</a></div></section></div>;
 }
 
 function OrderEditor({ order, products, onClose, onSave }: { order: Order; products: Product[]; onClose: () => void; onSave: (order: Order) => Promise<void> }) {

@@ -1,4 +1,4 @@
-# BQQT PO Control v2.12.0 — Responsive UI Preview
+# BQQT PO Control v2.12.2 — Responsive UI Preview
 
 Cabang tampilan baru yang dibuat dari v2.10.0. Folder/deployment v2.10.0 tetap menjadi versi stabil dan tidak diubah. Backend Google Apps Script tetap kompatibel dengan v2.10.0.
 
@@ -49,8 +49,10 @@ CMS pribadi untuk mengelola preorder kaos per batch di Vercel.
 - Mode mobile memakai snapshot awal ringan. Arsip order dan ledger keuangan baru dimuat saat menunya dibuka, sehingga login dan Overview tidak menunggu seluruh data lama.
 - Payload awal disimpan dalam cache lebih lama, aset aplikasi memakai cache perangkat, dan tabel batch di luar layar tidak dirender penuh sampai dibutuhkan.
 - Bukti transfer dan label pengiriman dibuka lewat popup internal dengan tombol download.
+- Preview file memuat gambar dan PDF melalui URL lokal sementara, lengkap dengan status loading, pesan error, buka penuh, dan fallback download. Same-origin framing tetap terlindungi dari website luar.
 - Label dapat dipilih per order lalu digabung menjadi satu PDF, atau seluruh label batch diunduh sekaligus.
 - Order yang belum memiliki PDF dari Shipment lama mendapat label 80 mm otomatis dari data CMS.
+- Label otomatis memakai layout hitam-putih dengan tabel buyer dan item agar tajam serta hemat untuk printer thermal.
 - Checklist `Ongkir Lunas` tersimpan terpisah di `CMS_ORDER_CHECKS`, sehingga aman untuk order Form maupun manual.
 - Bisa dipasang ke Home Screen iPhone sebagai PWA fullscreen dengan ikon dan splash screen.
 - Web Push memberi notifikasi order Form maupun input manual saat dashboard sedang tertutup.

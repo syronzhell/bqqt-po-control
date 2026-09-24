@@ -107,6 +107,19 @@ test("proof and shipping labels use authenticated popup downloads", () => {
   assert.match(code, /DriveApp\.getFileById/);
 });
 
+test("file preview permits only same-origin embeds and never stays blank", () => {
+  const page = read("app/page.tsx");
+  const styles = read("app/globals.css");
+  const config = read("next.config.ts");
+  assert.match(config, /X-Frame-Options.*SAMEORIGIN/);
+  assert.match(config, /frame-src 'self' blob:/);
+  assert.match(page, /previewState/);
+  assert.match(page, /URL\.createObjectURL/);
+  assert.match(page, /Preview gagal dibuka/);
+  assert.match(page, /mimeType\.startsWith\("image\/"\)/);
+  assert.match(styles, /\.file-preview-message/);
+});
+
 test("missing legacy labels are generated automatically as 80 mm PDFs", () => {
   const page = read("app/page.tsx");
   const route = read("app/api/order-files/route.ts");
@@ -117,6 +130,16 @@ test("missing legacy labels are generated automatically as 80 mm PDFs", () => {
   assert.match(route, /80 mm/);
   assert.match(route, /completeLabels/);
   assert.match(code, /orders: selectedOrders/);
+});
+
+test("generated labels use a monochrome thermal table layout", () => {
+  const route = read("app/api/order-files/route.ts");
+  assert.match(route, /Pure monochrome header for direct thermal printing/);
+  assert.match(route, /drawInfoRow\("NAME"/);
+  assert.match(route, /drawInfoRow\("ADDRESS"/);
+  assert.match(route, /ORDER ITEMS/);
+  assert.match(route, /color: ink/);
+  assert.doesNotMatch(route, /rgb\(0\.91, 1, 0\)/);
 });
 
 test("shipping payment checklist is stored separately from source orders", () => {

@@ -248,8 +248,13 @@ td > span:not(.source-pill) { margin-top: 3px; color: #888; font-size: .68rem; }
 .delete-confirmation p { margin: 4px 0 0; color: #8b4a4a; font-size: .68rem; line-height: 1.5; }
 .file-modal-backdrop { z-index: 140; align-items: center; justify-content: center; padding: 24px; }
 .file-modal { display: flex; width: min(980px, 100%); height: min(820px, calc(100vh - 48px)); flex-direction: column; padding: 22px; background: white; border: 1px solid #d7d7d0; border-radius: 20px; box-shadow: 0 25px 80px #0006; animation: modal-pop .16s ease-out; }
-.file-preview-frame { flex: 1; min-height: 360px; margin-top: 16px; overflow: hidden; background: #e5e5e0; border: 1px solid var(--line); border-radius: 8px; }
+.file-preview-frame { position: relative; flex: 1; min-height: 360px; margin-top: 16px; overflow: hidden; background: #e5e5e0; border: 1px solid var(--line); border-radius: 12px; }
 .file-preview-frame iframe { width: 100%; height: 100%; border: 0; background: white; }
+.file-preview-frame > img { display: block; width: 100%; height: 100%; padding: 18px; object-fit: contain; background: #2b2b29; }
+.file-preview-message { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; gap: 10px; padding: 24px; color: #555; background: #f3f3ef; text-align: center; }
+.file-preview-message b { font-size: .82rem; }
+.file-preview-message p { max-width: 430px; margin: 0 0 7px; color: #777; font-size: .7rem; line-height: 1.5; }
+.file-preview-message.error > span { display: grid; width: 42px; height: 42px; place-items: center; color: #8d1f1f; background: #ffe0e0; border: 1px solid #e9aaaa; border-radius: 13px; font-weight: 950; }
 .modal-intro { margin: 14px 0 20px; color: var(--muted); font-size: .76rem; line-height: 1.5; }
 .batch-generator-modal { width: min(1180px, 100%); }
 .batch-generator-modal .modal-only-head + .page-title { display: none; }
@@ -539,6 +544,8 @@ td > span:not(.source-pill) { margin-top: 3px; color: #888; font-size: .68rem; }
 :root[data-theme="dark"] .segmented button.active { color: #111; background: var(--acid); }
 :root[data-theme="dark"] .drawer,
 :root[data-theme="dark"] .file-modal { color: var(--ink); background: var(--card); border-color: var(--line); }
+:root[data-theme="dark"] .file-preview-message { color: var(--ink); background: #22231f; }
+:root[data-theme="dark"] .file-preview-message p { color: var(--muted); }
 :root[data-theme="dark"] .drawer > .drawer-actions { background: var(--card); }
 :root[data-theme="dark"] .row-batch-tag { color: #111 !important; background: #fff; }
 :root[data-theme="dark"] .shortcut-head > button,
