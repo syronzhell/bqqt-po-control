@@ -206,6 +206,16 @@ test("responsive UI has contextual create actions and persistent dark mode", () 
   assert.match(styles, /finance-ledger-panel tbody tr/);
 });
 
+test("iPhone PWA keeps the header, figures, and bottom navigation inside safe bounds", () => {
+  const styles = read("app/globals.css");
+  assert.match(styles, /v2\.12\.4 — final mobile\/PWA polish/);
+  assert.match(styles, /display-mode:\s*standalone[^}]*max-width:\s*820px/);
+  assert.match(styles, /height:\s*calc\(58px \+ env\(safe-area-inset-top\)\)/);
+  assert.match(styles, /height:\s*calc\(66px \+ env\(safe-area-inset-bottom\)\)/);
+  assert.match(styles, /\.finance-metrics \.metric-card:nth-child\(1\)/);
+  assert.match(styles, /-webkit-text-size-adjust:\s*100%/);
+});
+
 test("initial loading is bounded and optimized for multiple devices", () => {
   const page = read("app/page.tsx");
   const bridge = read("lib/apps-script.ts");

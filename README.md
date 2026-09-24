@@ -1,4 +1,4 @@
-# BQQT PO Control v2.12.3 — Responsive UI Preview
+# BQQT PO Control v2.12.4 — Mobile UI Polish
 
 Cabang tampilan baru yang dibuat dari v2.10.0. Folder/deployment v2.10.0 tetap menjadi versi stabil dan tidak diubah. Backend Google Apps Script tetap kompatibel dengan v2.10.0.
 
