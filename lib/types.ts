@@ -19,6 +19,7 @@ export type Batch = {
   orders: number;
   items: number;
   formUrl: string;
+  editFormUrl?: string;
   sheetUrl: string;
   color: string;
   note?: string;

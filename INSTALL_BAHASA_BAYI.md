@@ -1,4 +1,4 @@
-# Cara Pasang BQQT PO Control v2.9.9
+# Cara Pasang BQQT PO Control v2.10.0
 
 Panduan ini dibuat pelan-pelan. Jangan loncat langkah.
 
@@ -17,15 +17,15 @@ Yang perlu disiapkan:
 1. Akun Google yang bisa membuka Form dan Sheet Batch 4.
 2. Akun GitHub.
 3. Akun Vercel.
-4. ZIP `BQQT_PO_CONTROL_VERCEL_v2.9.9_PAYPAL_AUTO_RELEASE.zip`.
+4. ZIP `BQQT_PO_CONTROL_VERCEL_v2.10.0_BATCH_RECAP_FORM_EDIT.zip`.
 
 ## Jika versi lama sudah terpasang
 
-1. Extract ZIP v2.9.9. Paket ini menambahkan pelepasan otomatis hold PayPal setelah 21 hari, hapus transaksi aman, label otomatis 80 mm, checklist pembayaran ongkir, edit transaksi historis, dan security hardening.
+1. Extract ZIP v2.10.0. Paket ini menambahkan recap produksi rapi per batch, tombol Edit Form hasil generate, pelepasan otomatis hold PayPal setelah 21 hari, hapus transaksi aman, label otomatis 80 mm, checklist pembayaran ongkir, edit transaksi historis, dan security hardening.
 2. Upload seluruh isi folder hasil extract ke repository GitHub yang sama.
 3. GitHub otomatis menandai file lama sebagai **changed**. Tidak ada tombol izin replace khusus.
 4. Klik **Commit changes** dan tunggu Vercel selesai deploy.
-5. Di project Apps Script `BQQT PO CMS BRIDGE`, ganti seluruh isi `Code.gs` dengan versi v2.9.9. Langkah ini wajib agar hold PayPal otomatis menjadi available setelah 21 hari dan aksi hapus tetap aman.
+5. Di project Apps Script `BQQT PO CMS BRIDGE`, ganti seluruh isi `Code.gs` dengan versi v2.10.0. Langkah ini wajib agar recap per batch dan tautan Edit Form ikut aktif.
 6. `appsscript.json` tidak berubah dari v2.9.3. Kalau manifest notifikasi sebelumnya sudah terpasang, tidak perlu diganti lagi.
 7. Klik Save.
 8. Di bagian atas editor, pilih fungsi **BQQT_AUTHORIZE_NOTIFICATIONS**.
@@ -59,13 +59,15 @@ Hasil audit XLS yang dipakai untuk pengecekan: Batch 1 = 2 order / 2 item, Batch
 
 ### Cara pakai PDF recap
 
-1. Buka **Order & Shipment** lalu klik **Recap Batch** untuk mengunduh rekap order batch aktif.
-2. Buka **Keuangan**.
-3. Pilih **Semua**, **Historis 1–3**, atau batch yang mau dicek.
-4. Isi tanggal **Mulai** dan **Sampai**. Kalau cuma satu hari, isi kedua tanggal dengan tanggal yang sama.
-5. Angka kartu dan ledger langsung mengikuti periode itu.
-6. Klik **Recap PDF** untuk mengunduh ledger periode tersebut.
-7. Gunakan ID transaksi, sumber, dan catatan di PDF saat mencocokkan atau mengoreksi data.
+1. Buka **Order & Shipment**. Setiap tabel batch punya tombol **Recap PDF** sendiri.
+2. PDF order menampilkan tabel produksi `Artikel / M / L / XL / XXL / XXXL / Other / Total`, lalu detail buyer di bawahnya.
+3. Tombol ini berlaku untuk Batch 1, 2, 3, 3 Susulan, 4, dan semua batch baru berikutnya.
+4. Buka **Keuangan**.
+5. Pilih **Semua**, **Historis 1–3**, atau batch yang mau dicek.
+6. Isi tanggal **Mulai** dan **Sampai**. Kalau cuma satu hari, isi kedua tanggal dengan tanggal yang sama.
+7. Angka kartu dan ledger langsung mengikuti periode itu.
+8. Klik **Recap PDF** untuk mengunduh ledger periode tersebut.
+9. Gunakan ID transaksi, sumber, dan catatan di PDF saat mencocokkan atau mengoreksi data.
 
 Download PDF hanya membaca snapshot CMS. Sheet lama tidak ditulis atau diubah.
 
@@ -136,7 +138,7 @@ Jangan mengedit Apps Script shipping yang sudah fix.
 2. Klik **New deployment**.
 3. Klik ikon roda gigi kecil.
 4. Pilih **Web app**.
-5. Description: `BQQT PO CMS v2.9.9`.
+5. Description: `BQQT PO CMS v2.10.0`.
 6. Execute as: **Me**.
 7. Who has access: **Anyone**.
 8. Klik **Deploy**.
@@ -388,11 +390,13 @@ Lakukan setelah Batch 4 siap ditutup.
 3. Isi nama batch dan tanggal tutup.
 4. Tambahkan artikel, harga IDR, harga USD, dan size.
 5. Klik **Generate batch**.
-6. Sistem membuat copy Form Batch 4.
+6. Sistem membuat **Google Form baru** dengan menyalin Form Batch 4. Form Batch 4 asli tidak berubah.
 7. Respons Form baru masuk ke tab `FORM_B5` di Master.
 8. Buka menu **Batch PO**.
-9. Buka Form draft dan periksa semua pertanyaan.
-10. Klik **Aktifkan** bila sudah benar.
+9. Klik **Edit Form**. Layout dan foto dari Batch 4 ikut tersalin, jadi ganti foto artikel lama dengan foto artikel batch baru.
+10. Periksa pertanyaan, harga, size, dan foto satu per satu.
+11. Buka **Buyer Form** untuk tes tampilan buyer.
+12. Klik **Aktifkan** bila sudah benar.
 
 Form Batch 4 lama tidak ditutup otomatis. Matikan respons Batch 4 sendiri setelah benar-benar selesai.
 

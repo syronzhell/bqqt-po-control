@@ -163,7 +163,7 @@ test("initial loading is bounded and optimized for multiple devices", () => {
   assert.match(page, /Google terlalu lama merespons/);
   assert.match(bridge, /AbortSignal\.timeout/);
   assert.match(code, /CacheService\.getScriptCache/);
-  assert.match(code, /SNAPSHOT_V29/);
+  assert.match(code, /SNAPSHOT_V2100/);
   assert.match(code, /function readMasterOrderStats_/);
   assert.match(code, /CMS_SCHEMA_VERSION/);
 });
@@ -175,7 +175,7 @@ test("mobile startup defers heavy order and finance archives", () => {
   const worker = read("public/sw.js");
   assert.match(code, /case "ordersArchive"/);
   assert.match(code, /case "financeArchive"/);
-  assert.match(code, /SNAPSHOT_V299_LIGHT/);
+  assert.match(code, /SNAPSHOT_V2100_LIGHT/);
   assert.match(code, /deferred: \{ ordersAll: true, financeAll: true \}/);
   assert.doesNotMatch(code.match(/function snapshot_\(options\)[\s\S]*?function emptySnapshot_/)[0], /readLegacyHistoryOrders_/);
   assert.match(page, /loadOrdersArchive/);
@@ -236,13 +236,30 @@ test("order and finance recap PDFs are authenticated and date-filtered", () => {
   const page = read("app/page.tsx");
   assert.match(route, /isAuthenticated/);
   assert.match(route, /async function orderReport/);
+  assert.match(route, /function recapForOrders/);
+  assert.match(route, /function drawProductionTable/);
+  assert.match(route, /callAppsScript\("ordersArchive"\)/);
+  assert.match(route, /ARTIKEL/);
+  assert.match(route, /TOTAL PRODUKSI/);
   assert.match(route, /async function financeReport/);
   assert.match(route, /KOREKSI CMS/);
   assert.match(route, /Content-Type.*application\/pdf/);
   assert.match(page, /Recap Batch/);
+  assert.match(page, /encodeURIComponent\(group\.key\)/);
   assert.match(page, /financeDateKey/);
   assert.match(page, /type="date"/);
   assert.match(page, /Recap PDF/);
+});
+
+test("generated batches expose a safe Form editor link for replacing article photos", () => {
+  const code = read("google-apps-script/Code.gs");
+  const page = read("app/page.tsx");
+  const types = read("lib/types.ts");
+  assert.match(code, /"Edit Form URL"/);
+  assert.match(code, /form\.getEditUrl\(\)/);
+  assert.match(code, /editFormUrl:/);
+  assert.match(page, />Edit Form</);
+  assert.match(types, /editFormUrl\?: string/);
 });
 
 test("shipment notes stay separate from Form notes and work for every order source", () => {
@@ -292,7 +309,7 @@ test("historical finance corrections are editable and protected from re-import",
   assert.match(code, /"Created At", "Corrected At"/);
   assert.match(code, /isImportedCorrection/);
   assert.match(code, /existingValues\[rowIndex\]\[17\]/);
-  assert.match(code, /CFG\.SCHEMA_VERSION\) !== "299"/);
+  assert.match(code, /CFG\.SCHEMA_VERSION\) !== "2100"/);
   assert.match(code, /Koreksi transaksi/);
   assert.match(page, /KOREKSI HISTORIS/);
   assert.match(page, /Edit transaksi/);

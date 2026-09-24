@@ -1,5 +1,5 @@
 /**
- * BQQT PO CONTROL v2.9.9 — automatic PayPal hold release after 21 days.
+ * BQQT PO CONTROL v2.10.0 — batch-specific production recap and editable generated Forms.
  *
  * SAFETY CONTRACT
  * - V1 and Batch 4 are READ ONLY.
@@ -23,7 +23,7 @@ var CFG = {
 };
 
 var TABLES = {
-  BATCHES: { name: "CMS_BATCHES", headers: ["Batch ID", "Batch No", "Name", "Status", "Form URL", "Sheet URL", "Response Tab", "Opened At", "Closes At", "Color", "Notes", "Form ID", "Source Mode", "Created At"] },
+  BATCHES: { name: "CMS_BATCHES", headers: ["Batch ID", "Batch No", "Name", "Status", "Form URL", "Sheet URL", "Response Tab", "Opened At", "Closes At", "Color", "Notes", "Form ID", "Source Mode", "Created At", "Edit Form URL"] },
   PRODUCTS: { name: "CMS_PRODUCTS", headers: ["Product ID", "Batch No", "Article", "Price IDR", "Price USD", "Sizes CSV", "Active", "Created At"] },
   ORDERS: { name: "CMS_ORDERS", headers: ["Order ID", "Batch No", "Source", "Source Key", "Created At", "Name", "Email", "Phone", "Country", "Address", "Note", "Shipping Status", "Shipment Note"] },
   ITEMS: { name: "CMS_ORDER_ITEMS", headers: ["Item ID", "Order ID", "Batch No", "Article", "Size", "Qty", "Price IDR", "Price USD", "Item Type"] },
@@ -38,7 +38,7 @@ var TABLES = {
 };
 
 function doGet() {
-  return json_({ ok: true, service: "BQQT PO CONTROL v2.9.9", status: "ready", safety: "legacy-read-only" });
+  return json_({ ok: true, service: "BQQT PO CONTROL v2.10.0", status: "ready", safety: "legacy-read-only" });
 }
 
 function doPost(e) {
@@ -109,8 +109,8 @@ function registerSources_(payload) {
 
   var master = ensureMaster_();
   var batches = master.getSheetByName(TABLES.BATCHES.name);
-  upsertRowById_(batches, "history-1-3", ["history-1-3", "1–3", "Historis Batch 1–3", "ARCHIVED", "", v1Id ? spreadsheetUrl_(v1Id) : "", "", "", "", "#ffad24", "Data lama tetap di file asal. CMS hanya membaca.", "", "LEGACY_READ_ONLY", new Date()]);
-  upsertRowById_(batches, "batch-4", ["batch-4", 4, "PO Batch 4", "ACTIVE", form.getPublishedUrl(), spreadsheetUrl_(b4SheetId), "Form responses 1", new Date(), "", "#00d9ff", "Form dan shipment lama dibaca. Manual order, koreksi, dan keuangan baru masuk ke Master.", b4FormId, "LEGACY_READ_ONLY", new Date()]);
+  upsertRowById_(batches, "history-1-3", ["history-1-3", "1–3", "Historis Batch 1–3", "ARCHIVED", "", v1Id ? spreadsheetUrl_(v1Id) : "", "", "", "", "#ffad24", "Data lama tetap di file asal. CMS hanya membaca.", "", "LEGACY_READ_ONLY", new Date(), ""]);
+  upsertRowById_(batches, "batch-4", ["batch-4", 4, "PO Batch 4", "ACTIVE", form.getPublishedUrl(), spreadsheetUrl_(b4SheetId), "Form responses 1", new Date(), "", "#00d9ff", "Form dan shipment lama dibaca. Manual order, koreksi, dan keuangan baru masuk ke Master.", b4FormId, "LEGACY_READ_ONLY", new Date(), form.getEditUrl()]);
 
   writeSourceRegistry_(master, [
     ["V1 Batch 1–3", v1Id ? spreadsheetUrl_(v1Id) : "", "READ ONLY", "Arsip gabungan lama", new Date()],
@@ -127,18 +127,18 @@ function snapshot_(options) {
   var force = options && options.force === true;
   var cache = CacheService.getScriptCache();
   if (!force) {
-    var cached = cache.get("SNAPSHOT_V299_LIGHT");
+    var cached = cache.get("SNAPSHOT_V2100_LIGHT");
     if (cached) { try { return JSON.parse(cached); } catch (ignore) {} }
   }
   var snapshotLock = LockService.getScriptLock();
   if (!snapshotLock.tryLock(8000)) {
-    var waitingCache = cache.get("SNAPSHOT_V299_LIGHT");
+    var waitingCache = cache.get("SNAPSHOT_V2100_LIGHT");
     if (waitingCache) { try { return JSON.parse(waitingCache); } catch (ignoreWaiting) {} }
     throw new Error("Sinkronisasi sedang dipakai perangkat lain. Tekan Coba lagi.");
   }
   try {
     if (!force) {
-      var rechecked = cache.get("SNAPSHOT_V299_LIGHT");
+      var rechecked = cache.get("SNAPSHOT_V2100_LIGHT");
       if (rechecked) { try { return JSON.parse(rechecked); } catch (ignoreRecheck) {} }
     }
     var props = PropertiesService.getScriptProperties();
@@ -188,7 +188,7 @@ function snapshot_(options) {
     deferred: { ordersAll: true, financeAll: true },
     connection: { configured: true, masterIndexUrl: master.getUrl(), message: "Batch 4 hybrid aktif. Keuangan diisi manual di CMS.", legacyReadOnly: true, cutoverAt: props.getProperty(CFG.CUTOVER_AT) || "" }
   };
-    try { cache.put("SNAPSHOT_V299_LIGHT", JSON.stringify(snapshot), 90); } catch (cacheError) { console.warn("Snapshot cache dilewati: " + cacheError.message); }
+    try { cache.put("SNAPSHOT_V2100_LIGHT", JSON.stringify(snapshot), 90); } catch (cacheError) { console.warn("Snapshot cache dilewati: " + cacheError.message); }
     return snapshot;
   } finally {
     try { if (snapshotLock.hasLock()) snapshotLock.releaseLock(); } catch (ignoreRelease) {}
@@ -267,11 +267,11 @@ function createBatch_(payload) {
   var responseName = uniqueSheetName_(master, "FORM_B" + batchNo, responseSheet.getSheetId());
   responseSheet.setName(responseName);
 
-  var row = ["batch-" + batchNo, batchNo, name, "DRAFT", form.getPublishedUrl(), master.getUrl(), responseName, "", payload.closeDate || "", "#eaff00", products.length + " artikel. Respons masuk ke Master.", form.getId(), "MASTER", new Date()];
+  var row = ["batch-" + batchNo, batchNo, name, "DRAFT", form.getPublishedUrl(), master.getUrl(), responseName, "", payload.closeDate || "", "#eaff00", products.length + " artikel. Respons masuk ke Master.", form.getId(), "MASTER", new Date(), form.getEditUrl()];
   upsertRowById_(master.getSheetByName(TABLES.BATCHES.name), row[0], row);
   saveProducts_(master, batchNo, products);
   logActivity_(master, "BATCH", "Batch baru dibuat", name, batchNo, row[0], "CMS");
-  return { ok: true, message: "Draft Batch " + batchNo + " jadi. Cek Form, lalu tekan Aktifkan.", batch: batchFromRow_(row) };
+  return { ok: true, message: "Draft Batch " + batchNo + " jadi sebagai Form baru. Foto dari template ikut tersalin; buka Edit Form untuk mengganti foto artikel sebelum Aktifkan.", batch: batchFromRow_(row) };
 }
 
 function saveManualOrder_(order) {
@@ -311,7 +311,7 @@ function setShippingPaid_(payload) {
   var paidAt = paid ? new Date() : "";
   var master = ensureMaster_();
   upsertRowById_(master.getSheetByName(TABLES.CHECKS.name), orderId, [orderId, paid, paidAt, new Date()]);
-  CacheService.getScriptCache().remove("SNAPSHOT_V299_LIGHT");
+  CacheService.getScriptCache().remove("SNAPSHOT_V2100_LIGHT");
   logActivity_(master, "ORDER", paid ? "Ongkir ditandai lunas" : "Status ongkir dibatalkan", orderId, payload.batch || "", orderId, "CMS");
   return { ok: true, message: paid ? "Ongkir buyer ditandai sudah dibayar." : "Checklist pembayaran ongkir dibatalkan.", orderId: orderId, shippingPaid: paid, shippingPaidAt: paid ? paidAt.toISOString() : "" };
 }
@@ -877,7 +877,7 @@ function setBatchStatus_(payload) {
 }
 
 function logActivity_(master, type, title, detail, batchNo, referenceId, source) {
-  try { CacheService.getScriptCache().remove("SNAPSHOT_V299_LIGHT"); } catch (ignoreCache) {}
+  try { CacheService.getScriptCache().remove("SNAPSHOT_V2100_LIGHT"); } catch (ignoreCache) {}
   var lock = LockService.getScriptLock();
   try {
     if (!lock.tryLock(5000)) return;
@@ -927,13 +927,13 @@ function ensureMaster_() {
     props.setProperty(CFG.MASTER_ID, book.getId());
     created = true;
   }
-  if (created || props.getProperty(CFG.SCHEMA_VERSION) !== "299") {
+  if (created || props.getProperty(CFG.SCHEMA_VERSION) !== "2100") {
     var names = Object.keys(TABLES);
     for (var i = 0; i < names.length; i++) ensureTable_(book, TABLES[names[i]]);
     var blank = book.getSheetByName("Sheet1");
     if (blank && book.getSheets().length > 1 && blank.getLastRow() === 0) book.deleteSheet(blank);
     ensurePaypalReleaseTrigger_();
-    props.setProperty(CFG.SCHEMA_VERSION, "299");
+    props.setProperty(CFG.SCHEMA_VERSION, "2100");
   }
   return book;
 }
@@ -968,7 +968,7 @@ function batchFromRow_(row) {
   return {
     id: row[0], number: /^\d+$/.test(String(row[1])) ? Number(row[1]) : row[1], name: row[2], status: row[3],
     formUrl: row[4], sheetUrl: row[5], responseTab: row[6], openedAt: row[7], closesAt: row[8],
-    color: row[9] || "#eaff00", note: row[10] || "", formId: row[11] || "", sourceMode: row[12] || "MASTER", orders: 0, items: 0
+    color: row[9] || "#eaff00", note: row[10] || "", formId: row[11] || "", sourceMode: row[12] || "MASTER", editFormUrl: row[14] || (row[11] ? "https://docs.google.com/forms/d/" + row[11] + "/edit" : ""), orders: 0, items: 0
   };
 }
 

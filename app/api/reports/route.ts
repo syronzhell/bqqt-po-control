@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { PDFDocument, PDFPage, PDFFont, StandardFonts, rgb } from "pdf-lib";
 import { isAuthenticated } from "@/lib/auth";
 import { callAppsScript } from "@/lib/apps-script";
-import type { FinanceTransaction, Order, RecapItem, Snapshot } from "@/lib/types";
+import type { FinanceTransaction, Order, Snapshot } from "@/lib/types";
 
 export const runtime = "nodejs";
 
@@ -72,7 +72,8 @@ async function writer(title: string, subtitle: string) {
   }
 
   function ensure(height: number) {
-    if (y - height < 42) addPage();
+    if (y - height < 42) { addPage(); return true; }
+    return false;
   }
 
   function text(value: string, options: { size?: number; bold?: boolean; color?: ReturnType<typeof rgb>; gap?: number; indent?: number } = {}) {
@@ -110,17 +111,109 @@ async function writer(title: string, subtitle: string) {
   return { pdf, regular, bold, text, rule, section, ensure, get page() { return page; }, get y() { return y; }, set y(value: number) { y = value; } };
 }
 
-async function orderReport(snapshot: Snapshot) {
-  const orders = snapshot.orders || [];
+type ProductionRecap = { article: string; M: number; L: number; XL: number; XXL: number; XXXL: number; OTHER: number; total: number };
+
+function orderBatchKey(order: Order) {
+  return String(order.batchGroup || order.batch || "").trim();
+}
+
+function normalizeSize(value: string) {
+  const size = safeText(value).trim().toUpperCase();
+  if (size === "M" || size === "L" || size === "XL" || size === "XXL" || size === "XXXL") return size;
+  return "OTHER";
+}
+
+function recapForOrders(orders: Order[]) {
+  const grouped = new Map<string, ProductionRecap>();
+  for (const order of orders) {
+    for (const item of order.items || []) {
+      if (item.stockType === "READY_STOCK") continue;
+      const article = String(item.article || "Artikel tanpa nama").trim() || "Artikel tanpa nama";
+      const recap = grouped.get(article) || { article, M: 0, L: 0, XL: 0, XXL: 0, XXXL: 0, OTHER: 0, total: 0 };
+      const qty = Math.max(0, Number(item.qty || 0));
+      recap[normalizeSize(item.size) as keyof Pick<ProductionRecap, "M" | "L" | "XL" | "XXL" | "XXXL" | "OTHER">] += qty;
+      recap.total += qty;
+      grouped.set(article, recap);
+    }
+  }
+  return Array.from(grouped.values()).sort((a, b) => b.total - a.total || a.article.localeCompare(b.article));
+}
+
+function drawProductionTable(out: Awaited<ReturnType<typeof writer>>, recap: ProductionRecap[]) {
+  const columns = [
+    { label: "ARTIKEL", key: "article", width: 263, align: "left" },
+    { label: "M", key: "M", width: 28, align: "center" },
+    { label: "L", key: "L", width: 28, align: "center" },
+    { label: "XL", key: "XL", width: 32, align: "center" },
+    { label: "XXL", key: "XXL", width: 35, align: "center" },
+    { label: "XXXL", key: "XXXL", width: 40, align: "center" },
+    { label: "OTHER", key: "OTHER", width: 43, align: "center" },
+    { label: "TOTAL", key: "total", width: 42, align: "center" },
+  ] as const;
+  const left = MARGIN;
+  const tableWidth = columns.reduce((sum, column) => sum + column.width, 0);
+  const border = rgb(0.77, 0.77, 0.73);
+  const drawHeader = () => {
+    const height = 24;
+    out.page.drawRectangle({ x: left, y: out.y - height, width: tableWidth, height, color: rgb(0.91, 1, 0), borderColor: rgb(0.08, 0.08, 0.08), borderWidth: 0.8 });
+    let x = left;
+    for (const column of columns) {
+      if (x > left) out.page.drawLine({ start: { x, y: out.y }, end: { x, y: out.y - height }, thickness: 0.5, color: border });
+      const textWidth = out.bold.widthOfTextAtSize(column.label, 7);
+      const textX = column.align === "left" ? x + 7 : x + (column.width - textWidth) / 2;
+      out.page.drawText(column.label, { x: textX, y: out.y - 15, size: 7, font: out.bold, color: rgb(0.05, 0.05, 0.05) });
+      x += column.width;
+    }
+    out.y -= height;
+  };
+  const ensureRow = (height: number) => { if (out.ensure(height + 4)) drawHeader(); };
+  drawHeader();
+  recap.forEach((item, index) => {
+    const articleLines = wrap(item.article, out.regular, 7.5, columns[0].width - 14).slice(0, 3);
+    const height = Math.max(24, articleLines.length * 10 + 10);
+    ensureRow(height);
+    out.page.drawRectangle({ x: left, y: out.y - height, width: tableWidth, height, color: index % 2 ? rgb(0.975, 0.975, 0.965) : rgb(1, 1, 1), borderColor: border, borderWidth: 0.5 });
+    let x = left;
+    for (const column of columns) {
+      if (x > left) out.page.drawLine({ start: { x, y: out.y }, end: { x, y: out.y - height }, thickness: 0.4, color: border });
+      if (column.key === "article") {
+        articleLines.forEach((line, lineIndex) => out.page.drawText(line, { x: x + 7, y: out.y - 15 - lineIndex * 10, size: 7.5, font: out.regular, color: rgb(0.08, 0.08, 0.08) }));
+      } else {
+        const value = String(item[column.key]);
+        const font = column.key === "total" ? out.bold : out.regular;
+        const width = font.widthOfTextAtSize(value, 7.5);
+        out.page.drawText(value, { x: x + (column.width - width) / 2, y: out.y - height / 2 - 2.5, size: 7.5, font, color: rgb(0.08, 0.08, 0.08) });
+      }
+      x += column.width;
+    }
+    out.y -= height;
+  });
+  const totals = recap.reduce((sum, item) => ({ M: sum.M + item.M, L: sum.L + item.L, XL: sum.XL + item.XL, XXL: sum.XXL + item.XXL, XXXL: sum.XXXL + item.XXXL, OTHER: sum.OTHER + item.OTHER, total: sum.total + item.total }), { M: 0, L: 0, XL: 0, XXL: 0, XXXL: 0, OTHER: 0, total: 0 });
+  ensureRow(26);
+  out.page.drawRectangle({ x: left, y: out.y - 26, width: tableWidth, height: 26, color: rgb(0.08, 0.08, 0.08) });
+  out.page.drawText("TOTAL PRODUKSI", { x: left + 7, y: out.y - 17, size: 7.5, font: out.bold, color: rgb(1, 1, 1) });
+  let x = left + columns[0].width;
+  for (const column of columns.slice(1)) {
+    const value = String(totals[column.key as keyof typeof totals]);
+    const width = out.bold.widthOfTextAtSize(value, 7.5);
+    out.page.drawText(value, { x: x + (column.width - width) / 2, y: out.y - 17, size: 7.5, font: out.bold, color: column.key === "total" ? rgb(0.91, 1, 0) : rgb(1, 1, 1) });
+    x += column.width;
+  }
+  out.y -= 38;
+}
+
+async function orderReport(allOrders: Order[], batch: string) {
+  const orders = batch === "ALL" ? allOrders : allOrders.filter((order) => orderBatchKey(order) === batch);
+  const label = batch === "ALL" ? "SEMUA BATCH" : (orders[0]?.batchLabel || (batch === "3S" ? "Batch 3 Susulan" : `Batch ${batch}`));
   const itemCount = orders.reduce((sum, order) => sum + order.items.reduce((qty, item) => qty + Number(item.qty || 0), 0), 0);
   const readyCount = orders.reduce((sum, order) => sum + order.items.filter((item) => item.stockType === "READY_STOCK").reduce((qty, item) => qty + Number(item.qty || 0), 0), 0);
-  const out = await writer(`ORDER RECAP - BATCH ${snapshot.activeBatch}`, `${orders.length} order | ${itemCount} item | ${readyCount} ready stock | Dibuat ${new Date().toLocaleString("id-ID")}`);
+  const recap = recapForOrders(orders);
+  const poCount = recap.reduce((sum, item) => sum + item.total, 0);
+  const out = await writer(`ORDER RECAP - ${label.toUpperCase()}`, `${orders.length} order | ${poCount} item PO | ${readyCount} ready stock | Dibuat ${new Date().toLocaleString("id-ID")}`);
 
   out.section("Rekap produksi PO");
-  if (!snapshot.recap?.length) out.text("Belum ada item PO pada batch ini.");
-  for (const item of (snapshot.recap || []) as RecapItem[]) {
-    out.text(`${item.article} | M ${item.M || 0} | L ${item.L || 0} | XL ${item.XL || 0} | XXL ${item.XXL || 0} | XXXL ${item.XXXL || 0} | Other ${item.OTHER || 0} | Total ${item.total}`, { size: 8.5 });
-  }
+  if (!recap.length) out.text("Belum ada item PO pada batch ini.");
+  else drawProductionTable(out, recap);
 
   out.section("Detail order dan data koreksi");
   orders.forEach((order: Order, index: number) => {
@@ -185,8 +278,13 @@ export async function GET(request: Request) {
   }
   try {
     const snapshot = await callAppsScript("snapshot") as Snapshot;
-    const bytes = type === "finance" ? await financeReport(snapshot, batch, from, to) : await orderReport(snapshot);
-    const period = type === "finance" ? `-${from || "awal"}-${to || "terbaru"}` : `-batch-${snapshot.activeBatch}`;
+    let orderSource = snapshot.orders || [];
+    if (type === "orders") {
+      const archive = await callAppsScript("ordersArchive") as { orders?: Order[] };
+      if (archive.orders?.length) orderSource = archive.orders;
+    }
+    const bytes = type === "finance" ? await financeReport(snapshot, batch, from, to) : await orderReport(orderSource, batch);
+    const period = type === "finance" ? `-${from || "awal"}-${to || "terbaru"}` : `-batch-${batch}`;
     const filename = safeFilename(`BQQT-${type}-recap${period}.pdf`);
     return new NextResponse(Buffer.from(bytes), {
       headers: { "Content-Type": "application/pdf", "Content-Disposition": `attachment; filename="${filename}"`, "Cache-Control": "private, no-store" },

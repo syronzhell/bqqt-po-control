@@ -161,6 +161,8 @@ a.disabled { pointer-events: none; opacity: .35; }
 .order-batch-head > div { display: flex; align-items: center; gap: 11px; }
 .order-batch-head > div > b { font-size: .78rem; }
 .order-batch-head > div > span:last-child { color: #777; font-size: .68rem; }
+.order-batch-actions { justify-content: flex-end; }
+.order-batch-actions .button { min-height: 34px; }
 .batch-tag { display: inline-flex; min-height: 28px; align-items: center; padding: 0 10px; color: var(--ink) !important; border: 1px solid #0003; border-radius: 20px; font-family: ui-monospace, monospace; font-size: .63rem !important; font-weight: 950; letter-spacing: .04em; }
 .row-batch-tag { display: inline-flex !important; width: fit-content; margin: 0 0 6px !important; padding: 3px 6px; color: var(--ink) !important; background: white; border: 2px solid var(--acid); border-radius: 5px; font-family: ui-monospace, monospace; font-size: .56rem !important; font-weight: 950; white-space: nowrap; }
 .table-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 14px; padding: 16px; border-bottom: 1px solid var(--line); }
