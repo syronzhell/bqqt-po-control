@@ -1,4 +1,6 @@
-# BQQT PO Control v2.10.0
+# BQQT PO Control v2.11.0 — Icon Dashboard Preview
+
+Cabang tampilan baru yang dibuat dari v2.10.0. Folder/deployment v2.10.0 tetap menjadi versi stabil dan tidak diubah. Backend Google Apps Script tetap kompatibel dengan v2.10.0.
 
 CMS pribadi untuk mengelola preorder kaos per batch di Vercel.
 

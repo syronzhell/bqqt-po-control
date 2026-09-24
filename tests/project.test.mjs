@@ -155,6 +155,20 @@ test("clean dashboard includes persistent system activity log", () => {
   assert.match(types, /ActivityItem/);
 });
 
+test("icon dashboard keeps mobile quick access and bottom navigation", () => {
+  const page = read("app/page.tsx");
+  const styles = read("app/globals.css");
+  assert.match(page, /command-hero/);
+  assert.match(page, /shortcut-grid/);
+  assert.match(page, /DashboardShortcut/);
+  assert.match(page, /mobile-bottom-nav/);
+  for (const label of ["Order", "Batch PO", "Keuangan", "Generate", "Recap PDF", "Aktivitas", "Sinkronkan", "Pengaturan"]) {
+    assert.match(page, new RegExp(label));
+  }
+  assert.match(styles, /grid-template-columns:\s*repeat\(4/);
+  assert.match(styles, /\.mobile-bottom-nav/);
+});
+
 test("initial loading is bounded and optimized for multiple devices", () => {
   const page = read("app/page.tsx");
   const bridge = read("lib/apps-script.ts");

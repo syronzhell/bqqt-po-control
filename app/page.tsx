@@ -320,15 +320,14 @@ export default function Home() {
 
       <main className="main-area">
         <header className="topbar">
-          <div className="topbar-left"><button className="icon-button mobile-only" onClick={() => setMobileNav(true)} aria-label="Buka menu"><Icon name="menu" /></button><span className="crumb">PERSONAL BQQT / <b>PO CONTROL</b></span></div>
+          <div className="topbar-left"><button className="icon-button mobile-only" onClick={() => setMobileNav(true)} aria-label="Buka menu"><Icon name="menu" /></button><div className="mobile-brand mobile-only"><span>Dashboard</span><b>BQQT PO Control</b></div><span className="crumb">PERSONAL BQQT / <b>PO CONTROL</b></span></div>
           <div className="top-actions"><NotificationButton flash={flash}/><button className="button ghost" onClick={() => refresh(true)} disabled={busy}><Icon name="sync" />{busy ? "Syncing…" : "Sync"}</button><button className="button primary" onClick={() => setGenerateOpen(true)}><Icon name="plus" />Generate batch</button></div>
         </header>
 
         {notice && <div className="toast"><Icon name="check" />{notice}</div>}
         <div className="page-wrap">
-          <InstallHint/>
           {!snapshot ? loadError ? <LoadFailure message={loadError} retry={() => refresh(true)}/> : <DashboardSkeleton /> : <>
-            {view === "overview" && <Overview data={snapshot} onNavigate={(target) => target === "generate" ? setGenerateOpen(true) : setView(target)} />}
+            {view === "overview" && <Overview data={snapshot} syncing={busy} onSync={() => refresh(true)} onNavigate={(target) => target === "generate" ? setGenerateOpen(true) : setView(target)} />}
             {view === "batches" && <Batches data={snapshot} setData={setSnapshot} flash={flash} />}
             {view === "orders" && <Orders data={snapshot} setData={setSnapshot} flash={flash} archiveLoading={ordersArchiveLoading} archiveError={ordersArchiveError} retryArchive={loadOrdersArchive} />}
             {view === "finance" && (financeArchiveLoaded ? <Finance data={snapshot} setData={setSnapshot} flash={flash} /> : <DeferredPage title="Memuat keuangan…" error={financeArchiveError} loading={financeArchiveLoading} retry={loadFinanceArchive}/>)}
@@ -338,6 +337,13 @@ export default function Home() {
         {snapshot && generateOpen && <div className="modal-backdrop file-modal-backdrop" onMouseDown={() => setGenerateOpen(false)}><section className="drawer batch-generator-modal" onMouseDown={(event) => event.stopPropagation()}><div className="drawer-head modal-only-head"><div><span className="kicker">INPUT POPUP</span><h2>Generate batch baru</h2></div><button type="button" className="icon-button" onClick={() => setGenerateOpen(false)}><Icon name="close"/></button></div><GenerateBatch data={snapshot} setData={setSnapshot} navigate={(target) => { setGenerateOpen(false); setView(target); }} flash={flash}/></section></div>}
         {snapshot && view === "settings" && <div className="modal-backdrop file-modal-backdrop" onMouseDown={() => setView("overview")}><section className="drawer settings-modal" onMouseDown={(event) => event.stopPropagation()}><div className="drawer-head modal-only-head"><div><span className="kicker">INPUT POPUP</span><h2>Pengaturan koneksi Google</h2></div><button type="button" className="icon-button" onClick={() => setView("overview")}><Icon name="close"/></button></div><Settings data={snapshot} refresh={refresh} flash={flash}/></section></div>}
       </main>
+      <nav className="mobile-bottom-nav mobile-only" aria-label="Navigasi utama">
+        <button className={view === "overview" ? "active" : ""} onClick={() => setView("overview")}><Icon name="grid"/><span>Beranda</span></button>
+        <button className={view === "orders" ? "active" : ""} onClick={() => setView("orders")}><Icon name="orders"/><span>Order</span></button>
+        <button className="bottom-create" onClick={() => setGenerateOpen(true)} aria-label="Generate batch"><span><Icon name="plus" size={24}/></span><b>Batch</b></button>
+        <button className={view === "finance" ? "active" : ""} onClick={() => setView("finance")}><Icon name="money"/><span>Keuangan</span></button>
+        <button className={mobileNav ? "active" : ""} onClick={() => setMobileNav(true)}><Icon name="menu"/><span>Menu</span></button>
+      </nav>
     </div>
   );
 }
@@ -440,17 +446,41 @@ function Metric({ label, value, note, tone = "dark" }: { label: string; value: s
   return <div className={`metric-card ${tone}`}><span>{label}</span><strong>{value}</strong><small>{note}</small></div>;
 }
 
-function Overview({ data, onNavigate }: { data: Snapshot; onNavigate: (view: View) => void }) {
+function Overview({ data, onNavigate, onSync, syncing }: { data: Snapshot; onNavigate: (view: View) => void; onSync: () => void; syncing: boolean }) {
   const active = data.batches.find((batch) => Number(batch.number) === data.activeBatch) || data.batches.at(-1);
-  const max = Math.max(...data.recap.map((item) => item.total), 1);
+  const orderCount = Number(active?.orders || data.orders.length);
+  const itemCount = Number(active?.items || data.recap.reduce((sum, item) => sum + item.total, 0));
+  const recentOrders = data.orders.slice(0, 4);
   return <>
-    <PageTitle kicker="LIVE OPERATIONS" title={`Batch ${data.activeBatch} sedang jalan.`} copy="Form lama terus terbaca. Manual order, koreksi, dan keuangan baru dikelola dari BQQT PO Master." actions={<button className="button outline" onClick={() => onNavigate("orders")}>Buka order <span>→</span></button>} />
-    <section className="metrics-grid"><Metric label={`ORDER BATCH ${data.activeBatch}`} value={String(active?.orders || data.orders.length)} note="Form + input manual"/><Metric label="ITEM TERHITUNG" value={String(active?.items || data.recap.reduce((sum, item) => sum + item.total, 0))} note="Berdasarkan item aktual" tone="acid"/><Metric label="SALDO IDR" value={idr.format(data.finance.idrBalance)} note="Keuangan manual"/><Metric label="SALDO USD" value={usd.format(data.finance.usdBalance)} note="Keuangan manual" tone="cyan"/></section>
-    <section className="dashboard-grid">
-      <article className="panel recap-panel"><div className="panel-head"><div><span className="eyebrow">PRODUCTION RECAP</span><h2>Artikel per ukuran</h2></div><button className="text-button" onClick={() => onNavigate("orders")}>Lihat detail →</button></div><div className="bars">{data.recap.slice(0,6).map((item) => <div className="bar-row" key={item.article}><div><span>{item.article}</span><b>{item.total}</b></div><div className="bar-track"><i style={{ width: `${Math.max(8, item.total / max * 100)}%` }}/></div><small>M {item.M || 0} · L {item.L || 0} · XL {item.XL || 0} · XXL {item.XXL || 0} · Other {item.OTHER || 0}</small></div>)}</div></article>
-      <article className="panel active-panel"><div className="batch-number">0{data.activeBatch}</div><span className="status-pill active">ACTIVE</span><h2>{active?.name || `PO Batch ${data.activeBatch}`}</h2><div className="resource-buttons"><a className={!active?.formUrl ? "disabled" : ""} href={active?.formUrl || "#"} target="_blank" rel="noreferrer"><Icon name="form"/>Buyer Form<Icon name="external"/></a><a className={!active?.sheetUrl ? "disabled" : ""} href={active?.sheetUrl || "#"} target="_blank" rel="noreferrer"><Icon name="sheet"/>Google Sheet<Icon name="external"/></a></div></article>
+    <section className="command-hero">
+      <div className="command-identity"><span className="command-avatar">B</span><div><small>CONTROL ROOM</small><h1>{active?.name || `PO Batch ${data.activeBatch}`}</h1><p><span className="live-dot"/>Batch {data.activeBatch} aktif</p></div><a className="command-form-link" href={active?.formUrl || "#"} target="_blank" rel="noreferrer" aria-label="Buka Buyer Form"><Icon name="form"/><span>Form</span></a></div>
+      <div className="command-metrics"><div><span>ORDER</span><b>{orderCount}</b><small>Buyer masuk</small></div><div><span>ITEM</span><b>{itemCount}</b><small>PO tercatat</small></div><div><span>SALDO IDR</span><b>{idr.format(data.finance.idrBalance)}</b><small>Kas berjalan</small></div></div>
+    </section>
+
+    <section className="panel shortcut-panel">
+      <div className="shortcut-head"><div><span className="eyebrow">QUICK ACCESS</span><h2>Menu kontrol</h2></div><button onClick={() => onNavigate("batches")}>Lihat batch <span>→</span></button></div>
+      <div className="shortcut-grid">
+        <DashboardShortcut icon="orders" label="Order" note="Shipment" tone="cyan" badge={orderCount || undefined} onClick={() => onNavigate("orders")}/>
+        <DashboardShortcut icon="layers" label="Batch PO" note="Semua batch" tone="violet" onClick={() => onNavigate("batches")}/>
+        <DashboardShortcut icon="money" label="Keuangan" note="Ledger" tone="green" onClick={() => onNavigate("finance")}/>
+        <DashboardShortcut icon="plus" label="Generate" note="Batch baru" tone="pink" onClick={() => onNavigate("generate")}/>
+        <DashboardShortcut icon="download" label="Recap PDF" note={`Batch ${data.activeBatch}`} tone="yellow" href={`/api/reports?type=orders&batch=${data.activeBatch}`}/>
+        <DashboardShortcut icon="activity" label="Aktivitas" note="Log sistem" tone="blue" onClick={() => onNavigate("activity")}/>
+        <DashboardShortcut icon="sync" label={syncing ? "Syncing…" : "Sinkronkan"} note="Data terbaru" tone="mint" onClick={onSync}/>
+        <DashboardShortcut icon="settings" label="Pengaturan" note="Koneksi" tone="orange" onClick={() => onNavigate("settings")}/>
+      </div>
+    </section>
+
+    <section className="overview-lower-grid">
+      <article className="panel recent-orders-card"><div className="compact-card-head"><div><span className="eyebrow">LATEST</span><h2>Order terbaru</h2></div><button onClick={() => onNavigate("orders")}>Semua order</button></div><div className="recent-order-list">{recentOrders.map((order) => <button key={order.id} onClick={() => onNavigate("orders")}><span className="recent-avatar">{(order.name || "?").slice(0, 1).toUpperCase()}</span><span><b>{order.name}</b><small>{order.items.slice(0, 2).map((item) => `${item.qty}× ${item.article}`).join(" · ") || "Belum ada artikel"}</small></span><strong>{order.qty} item</strong></button>)}{!recentOrders.length && <div className="compact-empty">Belum ada order di batch ini.</div>}</div></article>
+      <article className="panel money-snapshot"><div className="compact-card-head"><div><span className="eyebrow">BALANCE</span><h2>Posisi dana</h2></div><button onClick={() => onNavigate("finance")}>Detail</button></div><div className="money-snapshot-grid"><div><span>PayPal available</span><b>{usd.format(data.finance.usdAvailable)}</b></div><div><span>PayPal hold</span><b>{usd.format(data.finance.usdHeld)}</b></div><div><span>Artikel produksi</span><b>{data.recap.length}</b></div><div><span>Status sistem</span><b className="system-online"><i/>Online</b></div></div></article>
     </section>
   </>;
+}
+
+function DashboardShortcut({ icon, label, note, tone, badge, onClick, href }: { icon: Parameters<typeof Icon>[0]["name"]; label: string; note: string; tone: string; badge?: number; onClick?: () => void; href?: string }) {
+  const content = <><span className={`shortcut-icon ${tone}`}><Icon name={icon} size={25}/>{badge !== undefined && <i>{badge > 99 ? "99+" : badge}</i>}</span><b>{label}</b><small>{note}</small></>;
+  return href ? <a className="shortcut-item" href={href}>{content}</a> : <button className="shortcut-item" onClick={onClick}>{content}</button>;
 }
 
 function Batches({ data, setData, flash }: { data: Snapshot; setData: (data: Snapshot) => void; flash: (message: string) => void }) {
