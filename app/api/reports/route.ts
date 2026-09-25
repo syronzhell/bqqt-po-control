@@ -138,23 +138,49 @@ function normalizeSize(value: string) {
   return "OTHER";
 }
 
-function recapForOrders(orders: Order[]) {
+function articleLabel(value: string) {
+  return safeText(value || "Artikel tanpa nama")
+    .replace(/\s*-\s*/g, " - ")
+    .replace(/\s*\/\s*/g, " / ")
+    .replace(/\s+/g, " ")
+    .trim() || "Artikel tanpa nama";
+}
+
+function articleIdentity(value: string) {
+  const label = articleLabel(value);
+  const sku = label.match(/\bBQQT[\s_-]*0*(\d+)\b/i);
+  if (sku) return `BQQT-${Number(sku[1])}`;
+  return label
+    .toLowerCase()
+    .replace(/\(\s*pre\s*-\s*order\s*\)/gi, " ")
+    .replace(/\bpre\s*-\s*order\b/gi, " ")
+    .replace(/\brp\.?\s*[\d.,]+/gi, " ")
+    .replace(/\b\d+(?:[.,]\d+)?\s*\$/g, " ")
+    .replace(/\$\s*\d+(?:[.,]\d+)?/g, " ")
+    .replace(/[^a-z0-9]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim() || "artikel-tanpa-nama";
+}
+
+function recapForOrders(orders: Order[], stockType: "PO" | "READY_STOCK") {
   const grouped = new Map<string, ProductionRecap>();
   for (const order of orders) {
     for (const item of order.items || []) {
-      if (item.stockType === "READY_STOCK") continue;
-      const article = String(item.article || "Artikel tanpa nama").trim() || "Artikel tanpa nama";
-      const recap = grouped.get(article) || { article, M: 0, L: 0, XL: 0, XXL: 0, XXXL: 0, OTHER: 0, total: 0 };
+      const itemStockType = String(item.stockType || "PO").toUpperCase() === "READY_STOCK" ? "READY_STOCK" : "PO";
+      if (itemStockType !== stockType) continue;
+      const article = articleLabel(String(item.article || "Artikel tanpa nama"));
+      const identity = articleIdentity(article);
+      const recap = grouped.get(identity) || { article, M: 0, L: 0, XL: 0, XXL: 0, XXXL: 0, OTHER: 0, total: 0 };
       const qty = Math.max(0, Number(item.qty || 0));
       recap[normalizeSize(item.size) as keyof Pick<ProductionRecap, "M" | "L" | "XL" | "XXL" | "XXXL" | "OTHER">] += qty;
       recap.total += qty;
-      grouped.set(article, recap);
+      grouped.set(identity, recap);
     }
   }
   return Array.from(grouped.values()).sort((a, b) => b.total - a.total || a.article.localeCompare(b.article));
 }
 
-function drawProductionTable(out: Awaited<ReturnType<typeof writer>>, recap: ProductionRecap[]) {
+function drawProductionTable(out: Awaited<ReturnType<typeof writer>>, recap: ProductionRecap[], totalLabel = "TOTAL PRODUKSI") {
   const columns = [
     { label: "ARTIKEL", key: "article", width: 263, align: "left" },
     { label: "M", key: "M", width: 28, align: "center" },
@@ -206,7 +232,7 @@ function drawProductionTable(out: Awaited<ReturnType<typeof writer>>, recap: Pro
   const totals = recap.reduce((sum, item) => ({ M: sum.M + item.M, L: sum.L + item.L, XL: sum.XL + item.XL, XXL: sum.XXL + item.XXL, XXXL: sum.XXXL + item.XXXL, OTHER: sum.OTHER + item.OTHER, total: sum.total + item.total }), { M: 0, L: 0, XL: 0, XXL: 0, XXXL: 0, OTHER: 0, total: 0 });
   ensureRow(26);
   out.page.drawRectangle({ x: left, y: out.y - 26, width: tableWidth, height: 26, color: rgb(0.08, 0.08, 0.08) });
-  out.page.drawText("TOTAL PRODUKSI", { x: left + 7, y: out.y - 17, size: 7.5, font: out.bold, color: rgb(1, 1, 1) });
+  out.page.drawText(totalLabel, { x: left + 7, y: out.y - 17, size: 7.5, font: out.bold, color: rgb(1, 1, 1) });
   let x = left + columns[0].width;
   for (const column of columns.slice(1)) {
     const value = String(totals[column.key as keyof typeof totals]);
@@ -220,15 +246,19 @@ function drawProductionTable(out: Awaited<ReturnType<typeof writer>>, recap: Pro
 async function orderReport(allOrders: Order[], batch: string) {
   const orders = batch === "ALL" ? allOrders : allOrders.filter((order) => orderBatchKey(order) === batch);
   const label = batch === "ALL" ? "SEMUA BATCH" : (orders[0]?.batchLabel || (batch === "3S" ? "Batch 3 Susulan" : `Batch ${batch}`));
-  const itemCount = orders.reduce((sum, order) => sum + order.items.reduce((qty, item) => qty + Number(item.qty || 0), 0), 0);
-  const readyCount = orders.reduce((sum, order) => sum + order.items.filter((item) => item.stockType === "READY_STOCK").reduce((qty, item) => qty + Number(item.qty || 0), 0), 0);
-  const recap = recapForOrders(orders);
-  const poCount = recap.reduce((sum, item) => sum + item.total, 0);
+  const poRecap = recapForOrders(orders, "PO");
+  const readyRecap = recapForOrders(orders, "READY_STOCK");
+  const poCount = poRecap.reduce((sum, item) => sum + item.total, 0);
+  const readyCount = readyRecap.reduce((sum, item) => sum + item.total, 0);
   const out = await writer(`ORDER RECAP - ${label.toUpperCase()}`, `${orders.length} order | ${poCount} item PO | ${readyCount} ready stock | Dibuat ${reportTimestamp()}`);
 
   out.section("Rekap produksi PO");
-  if (!recap.length) out.text("Belum ada item PO pada batch ini.");
-  else drawProductionTable(out, recap);
+  if (!poRecap.length) out.text("Belum ada item PO pada batch ini.");
+  else drawProductionTable(out, poRecap);
+
+  out.section("Rekap ready stock");
+  if (!readyRecap.length) out.text("Belum ada item ready stock pada batch ini.");
+  else drawProductionTable(out, readyRecap, "TOTAL READY STOCK");
 
   out.section("Detail order dan data koreksi");
   orders.forEach((order: Order, index: number) => {

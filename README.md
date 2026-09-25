@@ -1,4 +1,10 @@
-# BQQT PO Control v2.12.5 — Finance PDF Repair
+# BQQT PO Control v2.12.6 — Order Recap Repair
+
+## Perubahan v2.12.6
+
+- Artikel yang sama digabung berdasarkan kode artikel (contoh `BQQT 022`), walaupun spasi, tanda baca, atau format harga berbeda.
+- Rekap PDF order memiliki tabel **Produksi PO** dan tabel **Ready Stock** yang terpisah.
+- Tidak ada perubahan Apps Script, struktur data, transaksi, maupun alur PayPal.
 
 Cabang tampilan baru yang dibuat dari v2.10.0. Folder/deployment v2.10.0 tetap menjadi versi stabil dan tidak diubah. Backend Google Apps Script tetap kompatibel dengan v2.10.0.
 

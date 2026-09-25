@@ -310,11 +310,16 @@ test("order and finance recap PDFs are authenticated and date-filtered", () => {
   const page = read("app/page.tsx");
   assert.match(route, /isAuthenticated/);
   assert.match(route, /async function orderReport/);
+  assert.match(route, /function articleIdentity/);
+  assert.match(route, /BQQT-\$\{Number\(sku\[1\]\)\}/);
   assert.match(route, /function recapForOrders/);
+  assert.match(route, /stockType: "PO" \| "READY_STOCK"/);
   assert.match(route, /function drawProductionTable/);
   assert.match(route, /callAppsScript\("ordersArchive"\)/);
   assert.match(route, /ARTIKEL/);
   assert.match(route, /TOTAL PRODUKSI/);
+  assert.match(route, /Rekap ready stock/);
+  assert.match(route, /TOTAL READY STOCK/);
   assert.match(route, /async function financeReport/);
   assert.match(route, /callAppsScript\("financeArchive"\)/);
   assert.match(route, /function drawFinanceCards/);
