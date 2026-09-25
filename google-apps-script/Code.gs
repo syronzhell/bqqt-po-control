@@ -1,5 +1,5 @@
 /**
- * BQQT PO CONTROL v2.12.3 — safe Form product sync for manual CMS orders.
+ * BQQT PO CONTROL v2.12.8 — safe order deletion with source tombstones.
  *
  * SAFETY CONTRACT
  * - V1 and Batch 4 are READ ONLY.
@@ -28,6 +28,7 @@ var TABLES = {
   ORDERS: { name: "CMS_ORDERS", headers: ["Order ID", "Batch No", "Source", "Source Key", "Created At", "Name", "Email", "Phone", "Country", "Address", "Note", "Shipping Status", "Shipment Note"] },
   ITEMS: { name: "CMS_ORDER_ITEMS", headers: ["Item ID", "Order ID", "Batch No", "Article", "Size", "Qty", "Price IDR", "Price USD", "Item Type"] },
   OVERRIDES: { name: "CMS_ORDER_OVERRIDES", headers: ["Legacy Order ID", "Batch No", "Name", "Email", "Phone", "Country", "Address", "Note", "Shipping Status", "Items JSON", "Updated At", "Shipment Note"] },
+  ORDER_DELETIONS: { name: "CMS_ORDER_DELETIONS", headers: ["Order ID", "Source Key", "Deleted At", "Name", "Batch No", "Source"] },
   CHECKS: { name: "CMS_ORDER_CHECKS", headers: ["Order ID", "Shipping Paid", "Paid At", "Updated At"] },
   FINANCE: { name: "CMS_FINANCE", headers: ["Transaction ID", "Date", "Batch No", "Label", "Category", "Currency", "IDR In", "IDR Out", "USD Gross", "PayPal Fee", "USD Out", "USD Net", "PayPal Status", "Payment Method", "Order ID", "Note", "Created At", "Corrected At"] },
   FINANCE_DELETIONS: { name: "CMS_FINANCE_DELETIONS", headers: ["Transaction ID", "Deleted At", "Label", "Batch No"] },
@@ -38,7 +39,7 @@ var TABLES = {
 };
 
 function doGet() {
-  return json_({ ok: true, service: "BQQT PO CONTROL v2.12.3", status: "ready", safety: "legacy-read-only" });
+  return json_({ ok: true, service: "BQQT PO CONTROL v2.12.8", status: "ready", safety: "legacy-read-only" });
 }
 
 function doPost(e) {
@@ -55,6 +56,7 @@ function doPost(e) {
       case "createBatch": result = createBatch_(payload); break;
       case "saveManualOrder": result = saveManualOrder_(payload.order || {}); break;
       case "updateOrder": result = updateOrder_(payload.order || {}); break;
+      case "deleteOrder": result = deleteOrder_(payload); break;
       case "setShippingPaid": result = setShippingPaid_(payload); break;
       case "saveFinance": result = saveFinance_(payload.transaction || {}); break;
       case "deleteFinance": result = deleteFinance_(payload); break;
@@ -163,9 +165,9 @@ function snapshot_(options) {
     }
   }
 
-  var legacyBatch4Orders = applyOrderChecks_(master, applyOrderOverrides_(master, readLegacyOrders_(b4SheetId, 4)));
+  var legacyBatch4Orders = applyOrderChecks_(master, applyOrderDeletions_(master, applyOrderOverrides_(master, readLegacyOrders_(b4SheetId, 4))));
   var masterStats = readMasterOrderStats_(master);
-  var orders = applyOrderChecks_(master, readMasterOrders_(master, active));
+  var orders = applyOrderChecks_(master, applyOrderDeletions_(master, readMasterOrders_(master, active)));
   if (active === 4) orders = legacyBatch4Orders.concat(orders);
   var products = readProducts_(master, active);
   if (active === 4 && !products.length) products = productsFromOrders_(orders, active);
@@ -227,9 +229,9 @@ function emptyFinanceSummary_(batchNo) {
 function ordersArchive_() {
   var props = PropertiesService.getScriptProperties();
   var master = ensureMaster_();
-  var history = applyOrderOverrides_(master, readLegacyHistoryOrders_(props.getProperty(CFG.V1_ID)));
-  var batch4 = applyOrderOverrides_(master, readLegacyOrders_(props.getProperty(CFG.B4_SHEET_ID), 4));
-  var allOrders = applyOrderChecks_(master, history.concat(batch4, readMasterOrders_(master, "ALL")));
+  var history = applyOrderDeletions_(master, applyOrderOverrides_(master, readLegacyHistoryOrders_(props.getProperty(CFG.V1_ID))));
+  var batch4 = applyOrderDeletions_(master, applyOrderOverrides_(master, readLegacyOrders_(props.getProperty(CFG.B4_SHEET_ID), 4)));
+  var allOrders = applyOrderChecks_(master, applyOrderDeletions_(master, history.concat(batch4, readMasterOrders_(master, "ALL"))));
   var historyStats = { orders: history.length, items: countItems_(history) };
   var countProps = {};
   countProps[CFG.HISTORY_ORDERS] = String(historyStats.orders);
@@ -316,6 +318,80 @@ function updateOrder_(order) {
   return saveManualOrder_(order);
 }
 
+function deleteOrder_(payload) {
+  var id = String(payload.orderId || "").trim();
+  if (!id || id.indexOf("NEW-") === 0 || id.length > 180 || !/^[a-zA-Z0-9._:-]+$/.test(id)) throw new Error("ID order tidak valid.");
+  var master = ensureMaster_();
+  var ordersSheet = master.getSheetByName(TABLES.ORDERS.name);
+  var itemsSheet = master.getSheetByName(TABLES.ITEMS.name);
+  var checksSheet = master.getSheetByName(TABLES.CHECKS.name);
+  var overridesSheet = master.getSheetByName(TABLES.OVERRIDES.name);
+  var lock = LockService.getScriptLock();
+  var deleted = {
+    id: id,
+    sourceKey: String(payload.sourceKey || id),
+    name: String(payload.name || "Order"),
+    batch: Number(payload.batch || 0),
+    source: String(payload.source || "CMS")
+  };
+  var found = false;
+  try {
+    lock.waitLock(10000);
+    var orderValues = ordersSheet.getDataRange().getDisplayValues();
+    for (var r = orderValues.length - 1; r >= 1; r--) {
+      if (String(orderValues[r][0]) !== id) continue;
+      deleted.sourceKey = String(orderValues[r][3] || deleted.sourceKey);
+      deleted.name = String(orderValues[r][5] || deleted.name);
+      deleted.batch = Number(orderValues[r][1]) || deleted.batch;
+      deleted.source = String(orderValues[r][2] || deleted.source);
+      ordersSheet.deleteRow(r + 1);
+      found = true;
+    }
+    deleteRowsByValue_(itemsSheet, 2, id);
+    deleteRowsByValue_(checksSheet, 1, id);
+    deleteRowsByValue_(overridesSheet, 1, id);
+    upsertRowById_(master.getSheetByName(TABLES.ORDER_DELETIONS.name), id, [id, deleted.sourceKey, new Date(), deleted.name, deleted.batch, deleted.source]);
+  } finally {
+    try { if (lock.hasLock()) lock.releaseLock(); } catch (ignore) {}
+  }
+  CacheService.getScriptCache().remove("SNAPSHOT_V2100_LIGHT");
+  logActivity_(master, "ORDER", "Order dihapus", deleted.name, deleted.batch || "", id, "CMS");
+  return {
+    ok: true,
+    message: "Order " + deleted.name + " berhasil dihapus dari CMS." + (found ? "" : " Sheet sumber tetap tidak berubah."),
+    orderId: id
+  };
+}
+
+function deleteRowsByValue_(sheet, columnNo, value) {
+  if (!sheet || sheet.getLastRow() < 2) return 0;
+  var values = sheet.getRange(2, columnNo, sheet.getLastRow() - 1, 1).getDisplayValues();
+  var count = 0;
+  for (var r = values.length - 1; r >= 0; r--) {
+    if (String(values[r][0]) !== String(value)) continue;
+    sheet.deleteRow(r + 2);
+    count++;
+  }
+  return count;
+}
+
+function orderDeletionMap_(master) {
+  var sheet = master.getSheetByName(TABLES.ORDER_DELETIONS.name);
+  var map = { ids: {}, sourceKeys: {} };
+  if (!sheet || sheet.getLastRow() < 2) return map;
+  var values = sheet.getDataRange().getDisplayValues();
+  for (var r = 1; r < values.length; r++) {
+    if (values[r][0]) map.ids[String(values[r][0])] = true;
+    if (values[r][1]) map.sourceKeys[String(values[r][1])] = true;
+  }
+  return map;
+}
+
+function applyOrderDeletions_(master, orders) {
+  var deleted = orderDeletionMap_(master).ids;
+  return (orders || []).filter(function (order) { return !deleted[String(order.id)]; });
+}
+
 function setShippingPaid_(payload) {
   var orderId = String(payload.orderId || "").trim();
   if (!orderId || orderId.length > 160 || !/^[a-zA-Z0-9._:-]+$/.test(orderId)) throw new Error("ID order tidak valid.");
@@ -393,9 +469,9 @@ function orderFiles_(payload) {
 
   var props = PropertiesService.getScriptProperties();
   var master = ensureMaster_();
-  var orders = applyOrderChecks_(master, applyOrderOverrides_(master, readLegacyHistoryOrders_(props.getProperty(CFG.V1_ID)))
+  var orders = applyOrderChecks_(master, applyOrderDeletions_(master, applyOrderOverrides_(master, readLegacyHistoryOrders_(props.getProperty(CFG.V1_ID)))
     .concat(applyOrderOverrides_(master, readLegacyOrders_(props.getProperty(CFG.B4_SHEET_ID), 4)))
-    .concat(readMasterOrders_(master, "ALL")));
+    .concat(readMasterOrders_(master, "ALL"))));
 
   var files = [];
   var selectedOrders = [];
@@ -939,13 +1015,13 @@ function ensureMaster_() {
     props.setProperty(CFG.MASTER_ID, book.getId());
     created = true;
   }
-  if (created || props.getProperty(CFG.SCHEMA_VERSION) !== "2100") {
+  if (created || props.getProperty(CFG.SCHEMA_VERSION) !== "2128") {
     var names = Object.keys(TABLES);
     for (var i = 0; i < names.length; i++) ensureTable_(book, TABLES[names[i]]);
     var blank = book.getSheetByName("Sheet1");
     if (blank && book.getSheets().length > 1 && blank.getLastRow() === 0) book.deleteSheet(blank);
     ensurePaypalReleaseTrigger_();
-    props.setProperty(CFG.SCHEMA_VERSION, "2100");
+    props.setProperty(CFG.SCHEMA_VERSION, "2128");
   }
   return book;
 }
@@ -1058,14 +1134,17 @@ function readMasterOrders_(master, batchNo) {
 function readMasterOrderStats_(master) {
   var orderValues = master.getSheetByName(TABLES.ORDERS.name).getDataRange().getDisplayValues();
   var itemValues = master.getSheetByName(TABLES.ITEMS.name).getDataRange().getDisplayValues();
+  var deleted = orderDeletionMap_(master).ids;
   var stats = {};
   for (var r = 1; r < orderValues.length; r++) {
+    if (deleted[String(orderValues[r][0])]) continue;
     var orderBatch = Number(orderValues[r][1]);
     if (!orderBatch) continue;
     if (!stats[orderBatch]) stats[orderBatch] = { orders: 0, items: 0 };
     stats[orderBatch].orders += 1;
   }
   for (var i = 1; i < itemValues.length; i++) {
+    if (deleted[String(itemValues[i][1])]) continue;
     var itemBatch = Number(itemValues[i][2]);
     if (!itemBatch) continue;
     if (!stats[itemBatch]) stats[itemBatch] = { orders: 0, items: 0 };
@@ -1124,6 +1203,8 @@ function syncGeneratedResponses_(master) {
   var existing = {};
   var orderValues = ordersSheet.getDataRange().getDisplayValues();
   for (var e = 1; e < orderValues.length; e++) existing[orderValues[e][3]] = true;
+  var deletedSourceKeys = orderDeletionMap_(master).sourceKeys;
+  for (var deletedKey in deletedSourceKeys) existing[deletedKey] = true;
 
   for (var b = 0; b < batches.length; b++) {
     if (batches[b].sourceMode !== "MASTER" || !batches[b].responseTab) continue;

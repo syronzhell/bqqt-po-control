@@ -2,7 +2,7 @@
 
 import { FormEvent, useEffect, useMemo, useState } from "react";
 import { Icon } from "@/components/Icon";
-import type { ActivityItem, Batch, FinanceSummary, FinanceTransaction, Order, OrderItem, Product, Snapshot, View } from "@/lib/types";
+import type { ActivityItem, Batch, FinanceSummary, FinanceTransaction, Order, OrderItem, Product, RecapItem, Snapshot, View } from "@/lib/types";
 
 type ProductDraft = { name: string; priceIdr: string; priceUsd: string; sizes: string };
 type FinanceImportPreview = { sourceName: string; totalRows: number; historyRows: number; batch4Rows: number; firstDate: string; lastDate: string; totals: { idrIn: number; idrOut: number; usdGross: number; fee: number; usdOut: number } };
@@ -591,6 +591,22 @@ function orderBatchColor(group: string) {
   return ({ "1": "#ffff00", "2": "#ff9900", "3": "#fce5cd", "3S": "#00ffff" } as Record<string, string>)[group] || "#eaff00";
 }
 
+function recapFromOrders(orders: Order[]): RecapItem[] {
+  const map = new Map<string, RecapItem>();
+  for (const order of orders) for (const item of order.items || []) {
+    if (item.stockType === "READY_STOCK") continue;
+    const article = item.article || "Tanpa artikel";
+    const recap = map.get(article) || { article, M: 0, L: 0, XL: 0, XXL: 0, XXXL: 0, OTHER: 0, total: 0 };
+    const rawSize = String(item.size || "").trim().toUpperCase().replace(/\s+/g, "");
+    const size: "M" | "L" | "XL" | "XXL" | "XXXL" | "OTHER" = (["M", "L", "XL", "XXL", "XXXL"] as const).includes(rawSize as "M" | "L" | "XL" | "XXL" | "XXXL") ? rawSize as "M" | "L" | "XL" | "XXL" | "XXXL" : "OTHER";
+    const qty = Math.max(1, Number(item.qty || 1));
+    recap[size] = Number(recap[size] || 0) + qty;
+    recap.total += qty;
+    map.set(article, recap);
+  }
+  return Array.from(map.values()).sort((a, b) => b.total - a.total || a.article.localeCompare(b.article));
+}
+
 function Orders({ data, setData, flash, archiveLoading, archiveError, retryArchive, createToken, onCreateHandled }: { data: Snapshot; setData: (data: Snapshot) => void; flash: (message: string) => void; archiveLoading: boolean; archiveError: string; retryArchive: () => void; createToken: number; onCreateHandled: () => void }) {
   const [query, setQuery] = useState("");
   const [source, setSource] = useState("ALL");
@@ -624,6 +640,25 @@ function Orders({ data, setData, flash, archiveLoading, archiveError, retryArchi
     const ordersAll = allExists ? existingAll.map((item) => item.id === order.id ? saved : item) : [saved, ...existingAll];
     setData({ ...data, orders, ordersAll });
     setSelected(null); flash(data.mode === "demo" ? "Tersimpan di preview. Hubungkan Google untuk data asli." : result.message || "Order tersimpan di Master.");
+  }
+  async function remove(order: Order) {
+    try {
+      const result = await cms("deleteOrder", { orderId: order.id, sourceKey: order.sourceKey || order.id, name: order.name, batch: order.batch, source: order.source });
+      const orders = data.orders.filter((item) => item.id !== order.id);
+      const ordersAll = (data.ordersAll || []).filter((item) => item.id !== order.id);
+      const removedQty = order.items.reduce((sum, item) => sum + Math.max(1, Number(item.qty || 1)), 0);
+      const group = orderBatchGroup(order);
+      const batches = data.batches.map((batch) => {
+        const batchMatches = group === "3S" ? String(batch.number) === "3S" : Number(batch.number) === Number(order.batch);
+        return batchMatches ? { ...batch, orders: Math.max(0, Number(batch.orders || 0) - 1), items: Math.max(0, Number(batch.items || 0) - removedQty) } : batch;
+      });
+      setData({ ...data, orders, ordersAll, batches, recap: order.batch === data.activeBatch ? recapFromOrders(orders) : data.recap });
+      setChecked((current) => current.filter((id) => id !== order.id));
+      setSelected(null);
+      flash(result.message || `Order ${order.name} berhasil dihapus.`);
+    } catch (error) {
+      flash(error instanceof Error ? error.message : "Order gagal dihapus.");
+    }
   }
   function createManual() {
     const first = data.products[0];
@@ -673,7 +708,7 @@ function Orders({ data, setData, flash, archiveLoading, archiveError, retryArchi
     <section className="panel order-filter-panel"><div className="table-toolbar"><div className="search-box"><Icon name="search"/><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Cari nama, artikel, batch, note…"/></div><div className="segmented"><button className={source === "ALL" ? "active" : ""} onClick={() => setSource("ALL")}>Semua</button><button className={source === "FORM" ? "active" : ""} onClick={() => setSource("FORM")}>Form</button><button className={source === "MANUAL" ? "active" : ""} onClick={() => setSource("MANUAL")}>Manual</button></div><label className="select-visible"><input type="checkbox" checked={allFilteredChecked} onChange={toggleAllFiltered}/>Pilih label terlihat</label></div></section>
     <div className="order-batch-stack">{groups.map((group) => <OrderBatchTable key={group.key} group={group} checked={checked} paidBusy={shippingPaidBusy} onToggle={toggleOne} onToggleGroup={toggleGroup} onShippingPaid={toggleShippingPaid} onPreview={(order, kind) => setPreview({ order, kind })} onEdit={setSelected}/>)}</div>
     {filtered.length === 0 && <div className="panel empty-state">Tidak ada order yang cocok.</div>}
-    {selected && <OrderEditor order={selected} products={data.products} onClose={() => setSelected(null)} onSave={save}/>} 
+    {selected && <OrderEditor order={selected} products={data.products} onClose={() => setSelected(null)} onSave={save} onDelete={remove}/>} 
     {preview && <FilePreviewModal order={preview.order} kind={preview.kind} onClose={() => setPreview(null)}/>} 
   </>;
 }
@@ -741,9 +776,11 @@ function FilePreviewModal({ order, kind, onClose }: { order: Order; kind: "proof
   </div><div className="drawer-actions"><button type="button" className="button ghost" onClick={onClose}>Tutup</button>{previewUrl && <a className="button outline" href={previewUrl} target="_blank" rel="noreferrer"><Icon name="external"/>Buka penuh</a>}<a className="button primary" href={`${endpoint}&download=1`}><Icon name="download"/>Download {kind === "proof" ? "bukti" : "label"}</a></div></section></div>;
 }
 
-function OrderEditor({ order, products, onClose, onSave }: { order: Order; products: Product[]; onClose: () => void; onSave: (order: Order) => Promise<void> }) {
+function OrderEditor({ order, products, onClose, onSave, onDelete }: { order: Order; products: Product[]; onClose: () => void; onSave: (order: Order) => Promise<void>; onDelete: (order: Order) => Promise<void> }) {
   const [draft, setDraft] = useState({ ...order, items: order.items.map((item) => ({ ...item })) }); const [busy, setBusy] = useState(false);
   const [proofOpen, setProofOpen] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const isNew = order.id.startsWith("NEW-");
   function field(key: keyof Order, value: string) { setDraft({ ...draft, [key]: value }); }
   function updateItem(index: number, key: keyof OrderItem, value: string | number) {
     const items = draft.items.map((item, i) => i === index ? { ...item, [key]: value } : item);
@@ -756,6 +793,7 @@ function OrderEditor({ order, products, onClose, onSave }: { order: Order; produ
   function sizesFor(article: string) { return products.find((item) => item.article === article)?.sizes || ["M", "L", "XL", "XXL", "Other"]; }
   const allSizes = Array.from(new Set(["M", "L", "XL", "XXL", "XXXL", "One Size", "Other", ...products.flatMap((product) => product.sizes)]));
   async function submit(event: FormEvent) { event.preventDefault(); setBusy(true); await onSave(draft).finally(() => setBusy(false)); }
+  async function remove() { setBusy(true); try { await onDelete(order); } finally { setBusy(false); } }
   return <>
     <div className="modal-backdrop" onMouseDown={onClose}>
       <form className="drawer wide-drawer" onSubmit={submit} onMouseDown={(event) => event.stopPropagation()}>
@@ -777,7 +815,8 @@ function OrderEditor({ order, products, onClose, onSave }: { order: Order; produ
           </div>)}
         </div>
         <div className="form-grid">{order.source === "FORM" ? <Field label="Catatan dari Form" wide hint="Dibaca otomatis. Tidak diubah oleh Note Shipment."><textarea value={draft.note || ""} readOnly/></Field> : <Field label="Catatan order" wide><textarea value={draft.note || ""} onChange={(e) => field("note", e.target.value)}/></Field>}<Field label="Note Shipment (manual)" wide hint="Untuk size pengganti, gabung paket, packing, atau instruksi kirim."><textarea value={draft.shipmentNote || ""} onChange={(e) => field("shipmentNote", e.target.value)} placeholder="Contoh: Ganti XXL / gabung paket / cek alamat"/></Field></div>
-        <div className="drawer-actions"><button type="button" className="button ghost" onClick={onClose}>Batal</button><button className="button primary" disabled={busy}>{busy ? "Menyimpan…" : order.legacyLocked ? "Simpan koreksi" : "Simpan ke Master"}</button></div>
+        {confirmDelete && <div className="delete-confirmation"><span><Icon name="trash"/></span><div><b>Hapus order {order.name}?</b><p>{order.legacyLocked || order.source === "FORM" ? "Order dihilangkan dari CMS tanpa mengubah Form Response atau Sheet sumber." : "Order dan item duplikat ini dihapus dari BQQT PO Master."} Transaksi keuangan yang sudah terkait tidak ikut terhapus.</p></div></div>}
+        <div className="drawer-actions">{!isNew && !confirmDelete && <button type="button" className="button danger-button" disabled={busy} onClick={() => setConfirmDelete(true)}><Icon name="trash"/>Hapus order</button>}<button type="button" className="button ghost" disabled={busy} onClick={() => confirmDelete ? setConfirmDelete(false) : onClose()}>{confirmDelete ? "Jangan hapus" : "Batal"}</button>{confirmDelete ? <button type="button" className="button danger-button solid" disabled={busy} onClick={remove}>{busy ? "Menghapus…" : "Ya, hapus order"}</button> : <button className="button primary" disabled={busy}>{busy ? "Menyimpan…" : order.legacyLocked ? "Simpan koreksi" : "Simpan ke Master"}</button>}</div>
       </form>
     </div>
     {proofOpen && <FilePreviewModal order={order} kind="proof" onClose={() => setProofOpen(false)}/>}

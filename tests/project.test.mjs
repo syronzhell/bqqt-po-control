@@ -13,7 +13,7 @@ test("Vercel environment contract is complete", () => {
 
 test("Apps Script exposes all CMS actions", () => {
   const code = read("google-apps-script/Code.gs");
-  for (const action of ["snapshot", "registerSources", "createBatch", "saveManualOrder", "updateOrder", "setShippingPaid", "saveFinance", "deleteFinance", "saveFinanceSettings", "previewFinanceImport", "importLegacyFinance", "setBatchStatus"]) {
+  for (const action of ["snapshot", "registerSources", "createBatch", "saveManualOrder", "updateOrder", "deleteOrder", "setShippingPaid", "saveFinance", "deleteFinance", "saveFinanceSettings", "previewFinanceImport", "importLegacyFinance", "setBatchStatus"]) {
     assert.match(code, new RegExp(`case \\\"${action}\\\"`));
   }
   assert.match(code, /CMS_SHARED_SECRET/);
@@ -39,6 +39,21 @@ test("Batch 4 corrections are stored as safe overrides", () => {
   assert.match(code, /function saveOrderOverride_/);
   assert.match(code, /function applyOrderOverrides_/);
   assert.match(code, /case "updateOrder": result = updateOrder_/);
+});
+
+test("orders can be deleted safely without mutating legacy source sheets", () => {
+  const code = read("google-apps-script/Code.gs");
+  const page = read("app/page.tsx");
+  assert.match(code, /CMS_ORDER_DELETIONS/);
+  assert.match(code, /case "deleteOrder": result = deleteOrder_/);
+  assert.match(code, /function deleteOrder_/);
+  assert.match(code, /function applyOrderDeletions_/);
+  assert.match(code, /deletedSourceKeys/);
+  assert.match(code, /Order dihapus/);
+  assert.match(page, /cms\("deleteOrder"/);
+  assert.match(page, /Hapus order/);
+  assert.match(page, /Ya, hapus order/);
+  assert.match(page, /Transaksi keuangan yang sudah terkait tidak ikut terhapus/);
 });
 
 test("finance is manual-only and stored in Master", () => {
@@ -412,7 +427,7 @@ test("historical finance corrections are editable and protected from re-import",
   assert.match(code, /"Created At", "Corrected At"/);
   assert.match(code, /isImportedCorrection/);
   assert.match(code, /existingValues\[rowIndex\]\[17\]/);
-  assert.match(code, /CFG\.SCHEMA_VERSION\) !== "2100"/);
+  assert.match(code, /CFG\.SCHEMA_VERSION\) !== "2128"/);
   assert.match(code, /Koreksi transaksi/);
   assert.match(page, /KOREKSI HISTORIS/);
   assert.match(page, /Edit transaksi/);

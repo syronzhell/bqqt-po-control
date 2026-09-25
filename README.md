@@ -1,4 +1,16 @@
-# BQQT PO Control v2.12.7 — Native Mobile UI
+# BQQT PO Control v2.12.8 — Safe Order Delete
+
+## Perubahan v2.12.8
+
+- Order duplikat bisa dihapus dari popup edit order dengan konfirmasi dua langkah.
+- Order manual dihapus dari `CMS_ORDERS` dan `CMS_ORDER_ITEMS`.
+- Order Form dan arsip lama memakai tombstone di `CMS_ORDER_DELETIONS`, sehingga hilang dari CMS tanpa mengubah Form Response, Shipment, atau Sheet sumber.
+- Order Form yang sudah dihapus tidak muncul lagi setelah tombol Sync ditekan.
+- Penghapusan tercatat di menu Aktivitas.
+- Transaksi keuangan yang tertaut tidak ikut terhapus.
+- Seluruh fitur dan perbaikan v2.12.7 tetap disertakan.
+
+## Perubahan v2.12.7
 
 ## Perubahan v2.12.7
 
