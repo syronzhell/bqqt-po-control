@@ -159,8 +159,8 @@ export default function Home() {
   const [view, setView] = useState<View>("overview");
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState("");
-  const [mobileNav, setMobileNav] = useState(false);
   const [generateOpen, setGenerateOpen] = useState(false);
+  const [settingsReturnView, setSettingsReturnView] = useState<View>("overview");
   const [loadError, setLoadError] = useState("");
   const [ordersArchiveLoaded, setOrdersArchiveLoaded] = useState(false);
   const [ordersArchiveLoading, setOrdersArchiveLoading] = useState(false);
@@ -331,23 +331,27 @@ export default function Home() {
 
   const primaryLabel = view === "orders" ? "Order" : view === "finance" ? "Transaksi" : view === "batches" ? "Batch" : "Tambah";
 
+  function openSettings(returnView: View) {
+    setSettingsReturnView(returnView);
+    setView("settings");
+  }
+
   if (!authChecked) return <Splash />;
   if (!authenticated) return <Login onSuccess={() => setAuthenticated(true)} />;
 
   return (
     <div className="app-shell">
-      <aside className={`sidebar ${mobileNav ? "sidebar-open" : ""}`}>
+      <aside className="sidebar">
         <div className="brand-row">
           <div className="brand-mark">B</div>
           <div><strong>BQQT PO</strong><span>CONTROL / 0293</span></div>
-          <button className="icon-button mobile-only" onClick={() => setMobileNav(false)} aria-label="Tutup menu"><Icon name="close" /></button>
         </div>
         <nav className="nav-list">
           <span className="nav-caption">WORKSPACE</span>
-          {nav.map((item) => <button key={item.id} className={view === item.id ? "active" : ""} onClick={() => { setView(item.id); setMobileNav(false); }}><Icon name={item.icon} /><span>{item.label}</span></button>)}
+          {nav.map((item) => <button key={item.id} className={view === item.id ? "active" : ""} onClick={() => setView(item.id)}><Icon name={item.icon} /><span>{item.label}</span></button>)}
           <span className="nav-caption nav-gap">SYSTEM</span>
-          <button className={view === "activity" ? "active" : ""} onClick={() => { setView("activity"); setMobileNav(false); }}><Icon name="activity" /><span>Aktivitas</span></button>
-          <button className={view === "settings" ? "active" : ""} onClick={() => { setView("settings"); setMobileNav(false); }}><Icon name="settings" /><span>Pengaturan</span></button>
+          <button className={view === "activity" ? "active" : ""} onClick={() => setView("activity")}><Icon name="activity" /><span>Aktivitas</span></button>
+          <button className={view === "settings" ? "active" : ""} onClick={() => openSettings("overview")}><Icon name="settings" /><span>Pengaturan</span></button>
         </nav>
         <div className="sidebar-footer">
           <div className="connection-line"><span className={`status-dot ${snapshot?.mode === "live" ? "live" : "demo"}`} /><div><strong>{snapshot?.mode === "live" ? "Master connected" : "Demo mode"}</strong><span>{snapshot?.mode === "live" ? "Legacy read only" : "Belum terhubung"}</span></div></div>
@@ -357,7 +361,7 @@ export default function Home() {
 
       <main className="main-area">
         <header className="topbar">
-          <div className="topbar-left"><button className="icon-button mobile-only" onClick={() => setMobileNav(true)} aria-label="Buka menu"><Icon name="menu" /></button><div className="mobile-brand mobile-only"><span>Dashboard</span><b>BQQT PO Control</b></div><span className="crumb">PERSONAL BQQT / <b>PO CONTROL</b></span></div>
+          <div className="topbar-left"><span className="crumb">PERSONAL BQQT / <b>PO CONTROL</b></span></div>
           <div className="top-actions"><button className="icon-button theme-toggle" onClick={toggleTheme} aria-label={theme === "dark" ? "Aktifkan mode terang" : "Aktifkan mode gelap"} title={theme === "dark" ? "Mode terang" : "Mode gelap"}><Icon name={theme === "dark" ? "sun" : "moon"}/></button><NotificationButton flash={flash}/><button className="button ghost" onClick={() => refresh(true)} disabled={busy}><Icon name="sync" />{busy ? "Syncing…" : "Sync"}</button><button className="button primary contextual-create" onClick={primaryAction}><Icon name="plus" />{primaryLabel}</button></div>
         </header>
 
@@ -369,10 +373,11 @@ export default function Home() {
             {view === "orders" && <Orders data={snapshot} setData={setSnapshot} flash={flash} archiveLoading={ordersArchiveLoading} archiveError={ordersArchiveError} retryArchive={loadOrdersArchive} createToken={pendingCreate?.type === "order" ? pendingCreate.token : 0} onCreateHandled={() => setPendingCreate(null)} />}
             {view === "finance" && (financeArchiveLoaded ? <Finance data={snapshot} setData={setSnapshot} flash={flash} createToken={pendingCreate?.type === "finance" ? pendingCreate.token : 0} onCreateHandled={() => setPendingCreate(null)} /> : <DeferredPage title="Memuat keuangan…" error={financeArchiveError} loading={financeArchiveLoading} retry={loadFinanceArchive}/>)}
             {view === "activity" && <ActivityLog data={snapshot} />}
+            {view === "menu" && <MobileMenu data={snapshot} theme={theme} syncing={busy} flash={flash} onNavigate={setView} onSettings={() => openSettings("menu")} onSync={() => refresh(true)} onToggleTheme={toggleTheme} onLogout={logout}/>} 
           </>}
         </div>
         {snapshot && generateOpen && <div className="modal-backdrop file-modal-backdrop" onMouseDown={() => setGenerateOpen(false)}><section className="drawer batch-generator-modal" onMouseDown={(event) => event.stopPropagation()}><div className="drawer-head modal-only-head"><div><span className="kicker">INPUT POPUP</span><h2>Generate batch baru</h2></div><button type="button" className="icon-button" onClick={() => setGenerateOpen(false)}><Icon name="close"/></button></div><GenerateBatch data={snapshot} setData={setSnapshot} navigate={(target) => { setGenerateOpen(false); setView(target); }} flash={flash}/></section></div>}
-        {snapshot && view === "settings" && <div className="modal-backdrop file-modal-backdrop" onMouseDown={() => setView("overview")}><section className="drawer settings-modal" onMouseDown={(event) => event.stopPropagation()}><div className="drawer-head modal-only-head"><div><span className="kicker">INPUT POPUP</span><h2>Pengaturan koneksi Google</h2></div><button type="button" className="icon-button" onClick={() => setView("overview")}><Icon name="close"/></button></div><Settings data={snapshot} refresh={refresh} flash={flash}/></section></div>}
+        {snapshot && view === "settings" && <div className="modal-backdrop file-modal-backdrop" onMouseDown={() => setView(settingsReturnView)}><section className="drawer settings-modal" onMouseDown={(event) => event.stopPropagation()}><div className="drawer-head modal-only-head"><div><span className="kicker">INPUT POPUP</span><h2>Pengaturan koneksi Google</h2></div><button type="button" className="icon-button" onClick={() => setView(settingsReturnView)}><Icon name="close"/></button></div><Settings data={snapshot} refresh={refresh} flash={flash}/></section></div>}
         {quickCreateOpen && <div className="modal-backdrop quick-create-backdrop" onMouseDown={() => setQuickCreateOpen(false)}><section className="drawer quick-create-sheet" onMouseDown={(event) => event.stopPropagation()}><div className="drawer-head"><div><span className="kicker">AKSI CEPAT</span><h2>Tambah baru</h2></div><button type="button" className="icon-button" onClick={() => setQuickCreateOpen(false)}><Icon name="close"/></button></div><div className="quick-create-grid"><button onClick={() => runCreate("order")}><span className="shortcut-icon cyan"><Icon name="orders" size={24}/></span><b>Order</b><small>Input buyer manual</small></button><button onClick={() => runCreate("finance")}><span className="shortcut-icon green"><Icon name="money" size={24}/></span><b>Transaksi</b><small>Catat keuangan</small></button><button onClick={() => runCreate("batch")}><span className="shortcut-icon violet"><Icon name="layers" size={24}/></span><b>Batch</b><small>Buat batch PO</small></button></div></section></div>}
       </main>
       <nav className="mobile-bottom-nav mobile-only" aria-label="Navigasi utama">
@@ -380,10 +385,28 @@ export default function Home() {
         <button className={view === "orders" ? "active" : ""} onClick={() => setView("orders")}><Icon name="orders"/><span>Order</span></button>
         <button className="bottom-create" onClick={primaryAction} aria-label={`Tambah ${primaryLabel}`}><span><Icon name="plus" size={24}/></span><b>{primaryLabel}</b></button>
         <button className={view === "finance" ? "active" : ""} onClick={() => setView("finance")}><Icon name="money"/><span>Keuangan</span></button>
-        <button className={mobileNav ? "active" : ""} onClick={() => setMobileNav(true)}><Icon name="menu"/><span>Menu</span></button>
+        <button className={view === "menu" || view === "activity" || view === "settings" ? "active" : ""} onClick={() => setView("menu")}><Icon name="menu"/><span>Menu</span></button>
       </nav>
     </div>
   );
+}
+
+function MobileMenu({ data, theme, syncing, flash, onNavigate, onSettings, onSync, onToggleTheme, onLogout }: { data: Snapshot; theme: "light" | "dark"; syncing: boolean; flash: (message: string) => void; onNavigate: (view: View) => void; onSettings: () => void; onSync: () => void; onToggleTheme: () => void; onLogout: () => void }) {
+  const active = data.batches.find((batch) => Number(batch.number) === data.activeBatch) || data.batches.at(-1);
+  return <section className="mobile-menu-page">
+    <header className="mobile-menu-intro"><div className="brand-mark">B</div><div><span>CONTROL CENTER</span><h1>Menu BQQT PO</h1><p>Batch {data.activeBatch} aktif</p></div></header>
+    <div className="mobile-menu-status"><span className={`status-dot ${data.mode === "live" ? "live" : "demo"}`}/><div><b>{data.mode === "live" ? "Master connected" : "Demo mode"}</b><small>{data.mode === "live" ? "Data operasional terhubung" : "Belum terhubung ke Master"}</small></div></div>
+    <div className="mobile-menu-grid">
+      <button onClick={() => onNavigate("batches")}><span className="shortcut-icon violet"><Icon name="layers"/></span><b>Batch PO</b><small>Semua batch</small></button>
+      <button onClick={() => onNavigate("activity")}><span className="shortcut-icon blue"><Icon name="activity"/></span><b>Aktivitas</b><small>Log sistem</small></button>
+      <button onClick={onSettings}><span className="shortcut-icon orange"><Icon name="settings"/></span><b>Pengaturan</b><small>Koneksi Google</small></button>
+      <button onClick={onSync} disabled={syncing}><span className="shortcut-icon mint"><Icon name="sync"/></span><b>{syncing ? "Syncing…" : "Sinkronkan"}</b><small>Ambil data baru</small></button>
+      <button onClick={onToggleTheme}><span className="shortcut-icon yellow"><Icon name={theme === "dark" ? "sun" : "moon"}/></span><b>{theme === "dark" ? "Mode terang" : "Mode gelap"}</b><small>Tampilan aplikasi</small></button>
+      <NotificationButton flash={flash}/>
+      <a className={!active?.formUrl ? "disabled" : ""} href={active?.formUrl || "#"} target="_blank" rel="noreferrer"><span className="shortcut-icon cyan"><Icon name="form"/></span><b>Buyer Form</b><small>Batch {data.activeBatch}</small></a>
+      <button className="mobile-menu-logout" onClick={onLogout}><span className="shortcut-icon pink"><Icon name="logout"/></span><b>Keluar</b><small>Tutup sesi admin</small></button>
+    </div>
+  </section>;
 }
 
 function Splash() {
@@ -448,7 +471,7 @@ function NotificationButton({ flash }: { flash: (message: string) => void }) {
     finally { setBusy(false); }
   }
   const label = busy ? "Menyiapkan…" : enabled ? "Notifikasi aktif" : subscribed ? "Selesaikan notif" : "Aktifkan notifikasi";
-  return <button className={`button notification-button ${enabled ? "notification-on" : "ghost"}`} onClick={enable} disabled={busy || enabled} title={enabled ? "Notifikasi order aktif" : subscribed ? "Selesaikan otorisasi notifikasi" : "Aktifkan notifikasi order"}><Icon name="bell"/><span>{label}</span></button>;
+  return <button className={`button notification-button ${enabled ? "notification-on" : "ghost"}`} onClick={enable} disabled={busy || enabled} title={enabled ? "Notifikasi order aktif" : subscribed ? "Selesaikan otorisasi notifikasi" : "Aktifkan notifikasi order"}><span className="notification-symbol"><Icon name="bell"/></span><span>{label}</span></button>;
 }
 
 function InstallHint() {

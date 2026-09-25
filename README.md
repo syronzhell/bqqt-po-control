@@ -1,4 +1,14 @@
-# BQQT PO Control v2.12.6 — Order Recap Repair
+# BQQT PO Control v2.12.7 — Native Mobile UI
+
+## Perubahan v2.12.7
+
+- Header dan hamburger mobile dihilangkan agar tidak menduplikasi navigasi bawah.
+- Tombol **Menu** membuka halaman kontrol penuh, bukan sidebar yang menutupi dashboard.
+- Popup order, keuangan, import, kurs, generate batch, pengaturan, bukti TF, dan label dibuat full-screen di HP.
+- Input mobile memakai ukuran aman iPhone agar Safari tidak melakukan auto-zoom.
+- Baris artikel dan tombol popup tidak lagi melewati lebar layar.
+- Seluruh perbaikan recap order v2.12.6 tetap disertakan.
+- Tidak ada perubahan Apps Script, Google Sheet, data transaksi, ataupun flow PayPal.
 
 ## Perubahan v2.12.6
 

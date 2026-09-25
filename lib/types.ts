@@ -1,4 +1,4 @@
-export type View = "overview" | "batches" | "orders" | "finance" | "activity" | "generate" | "settings";
+export type View = "overview" | "batches" | "orders" | "finance" | "activity" | "generate" | "settings" | "menu";
 
 export type ActivityItem = {
   id: string;

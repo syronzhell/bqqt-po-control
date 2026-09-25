@@ -206,14 +206,34 @@ test("responsive UI has contextual create actions and persistent dark mode", () 
   assert.match(styles, /finance-ledger-panel tbody tr/);
 });
 
-test("iPhone PWA keeps the header, figures, and bottom navigation inside safe bounds", () => {
+test("iPhone PWA uses a dedicated Menu page without duplicate mobile chrome", () => {
+  const page = read("app/page.tsx");
   const styles = read("app/globals.css");
-  assert.match(styles, /v2\.12\.4 — final mobile\/PWA polish/);
+  assert.match(page, /function MobileMenu/);
+  assert.match(page, /view === "menu"/);
+  assert.doesNotMatch(page, /setMobileNav/);
+  assert.match(styles, /v2\.12\.7 — native mobile navigation/);
+  assert.match(styles, /\.sidebar,\s*\n\s*\.topbar \{ display: none; \}/);
   assert.match(styles, /display-mode:\s*standalone[^}]*max-width:\s*820px/);
-  assert.match(styles, /height:\s*calc\(58px \+ env\(safe-area-inset-top\)\)/);
   assert.match(styles, /height:\s*calc\(66px \+ env\(safe-area-inset-bottom\)\)/);
   assert.match(styles, /\.finance-metrics \.metric-card:nth-child\(1\)/);
   assert.match(styles, /-webkit-text-size-adjust:\s*100%/);
+});
+
+test("all mobile input popups fit iPhone without horizontal scroll or focus zoom", () => {
+  const page = read("app/page.tsx");
+  const styles = read("app/globals.css");
+  assert.match(page, /drawer wide-drawer/);
+  assert.match(page, /MANUAL FINANCE/);
+  assert.match(page, /SAFE IMPORT REPAIR/);
+  assert.match(page, /batch-generator-modal/);
+  assert.match(page, /settings-modal/);
+  assert.match(styles, /height:\s*100dvh/);
+  assert.match(styles, /overflow-x:\s*hidden/);
+  assert.match(styles, /font-size:\s*16px/);
+  assert.match(styles, /manual-item-row[\s\S]*grid-template-columns:\s*minmax\(0, 1fr\) minmax\(0, 1fr\) 64px 40px/);
+  assert.match(styles, /drawer-actions[\s\S]*position:\s*sticky/);
+  assert.match(styles, /body:has\(\.modal-backdrop\)/);
 });
 
 test("initial loading is bounded and optimized for multiple devices", () => {
