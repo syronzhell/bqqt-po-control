@@ -316,6 +316,10 @@ test("order and finance recap PDFs are authenticated and date-filtered", () => {
   assert.match(route, /ARTIKEL/);
   assert.match(route, /TOTAL PRODUKSI/);
   assert.match(route, /async function financeReport/);
+  assert.match(route, /callAppsScript\("financeArchive"\)/);
+  assert.match(route, /function drawFinanceCards/);
+  assert.match(route, /function drawFinanceLedger/);
+  assert.match(route, /HALAMAN/);
   assert.match(route, /KOREKSI CMS/);
   assert.match(route, /Content-Type.*application\/pdf/);
   assert.match(page, /Recap Batch/);
