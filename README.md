@@ -1,4 +1,12 @@
-# BQQT PO Control v2.12.8 — Safe Order Delete
+# BQQT PO Control v2.12.9 — Anti Duplikat Saat Retry
+
+## Perubahan v2.12.9
+
+- Simpan order dan transaksi keuangan sekarang idempotent: klik ulang setelah timeout memperbarui record yang sama.
+- ID draft unik per popup dan stabil selama popup belum ditutup.
+- Penulisan server dikunci agar dua request bersamaan tidak membuat baris ganda.
+- Popup tetap terbuka saat timeout dan memberi tahu bahwa tombol Simpan aman ditekan ulang.
+- Semua fitur v2.12.8, termasuk hapus order duplikat dan hapus transaksi, tetap tersedia.
 
 ## Perubahan v2.12.8
 

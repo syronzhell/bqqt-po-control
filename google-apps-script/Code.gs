@@ -1,5 +1,5 @@
 /**
- * BQQT PO CONTROL v2.12.8 — safe order deletion with source tombstones.
+ * BQQT PO CONTROL v2.12.9 — retry-safe order and finance saves.
  *
  * SAFETY CONTRACT
  * - V1 and Batch 4 are READ ONLY.
@@ -39,7 +39,7 @@ var TABLES = {
 };
 
 function doGet() {
-  return json_({ ok: true, service: "BQQT PO CONTROL v2.12.8", status: "ready", safety: "legacy-read-only" });
+  return json_({ ok: true, service: "BQQT PO CONTROL v2.12.9", status: "ready", safety: "legacy-read-only" });
 }
 
 function doPost(e) {
@@ -298,19 +298,31 @@ function saveManualOrder_(order) {
   if (order.legacyLocked || String(order.id || "").indexOf("LEGACY-") === 0) throw new Error("Order lama dikunci. Edit langsung di file lama kalau memang perlu.");
 
   var master = ensureMaster_();
-  var isNewOrder = !String(order.id || "") || String(order.id || "").indexOf("NEW-") === 0;
-  var orderId = String(order.id || "");
-  if (!orderId || orderId.indexOf("NEW-") === 0) orderId = "ORD-" + batchNo + "-" + Utilities.getUuid();
+  var requestedId = String(order.id || "");
+  var requestedAsNew = !requestedId || requestedId.indexOf("NEW-") === 0;
+  var orderId = stableMutationId_("ORD", batchNo, requestedId);
   var source = String(order.source || "MANUAL");
   if (source !== "FORM") source = "MANUAL";
-  var createdAt = order.createdAt ? new Date(order.createdAt) : new Date();
-  var row = [orderId, batchNo, source, String(order.sourceKey || ("CMS:" + orderId)), createdAt, String(order.name || ""), String(order.email || ""), String(order.phone || ""), String(order.country || ""), String(order.address || ""), String(order.note || ""), String(order.shipping || "pending"), String(order.shipmentNote || "")];
-  upsertRowById_(master.getSheetByName(TABLES.ORDERS.name), orderId, row);
-  replaceItems_(master, orderId, batchNo, items);
-  var activityTitle = isNewOrder ? (source === "FORM" ? "Order Form disinkronkan" : "Order manual ditambahkan") : "Order diperbarui";
+  var ordersSheet = master.getSheetByName(TABLES.ORDERS.name);
+  var lock = LockService.getScriptLock();
+  var existing = null;
+  try {
+    lock.waitLock(15000);
+    existing = findRowById_(ordersSheet, orderId);
+    var createdAt = existing && existing.values[4] ? existing.values[4] : (order.createdAt ? new Date(order.createdAt) : new Date());
+    var sourceKey = existing && existing.values[3] ? existing.values[3] : String(order.sourceKey || ("CMS:" + orderId));
+    var row = [orderId, batchNo, source, sourceKey, createdAt, String(order.name || ""), String(order.email || ""), String(order.phone || ""), String(order.country || ""), String(order.address || ""), String(order.note || ""), String(order.shipping || "pending"), String(order.shipmentNote || "")];
+    upsertRowById_(ordersSheet, orderId, row);
+    replaceItems_(master, orderId, batchNo, items);
+  } finally {
+    try { if (lock.hasLock()) lock.releaseLock(); } catch (ignore) {}
+  }
+  var isNewOrder = !existing;
+  var isSafeRetry = requestedAsNew && Boolean(existing);
+  var activityTitle = isSafeRetry ? "Simpan ulang order tanpa duplikasi" : (isNewOrder ? (source === "FORM" ? "Order Form disinkronkan" : "Order manual ditambahkan") : "Order diperbarui");
   logActivity_(master, "ORDER", activityTitle, String(order.name || ""), batchNo, orderId, source === "FORM" ? "FORM" : "CMS");
   if (isNewOrder && source === "MANUAL") notifyNewOrder_(batchNo, orderId, "MANUAL");
-  return { ok: true, message: "Order manual tersimpan di BQQT PO Master.", orderId: orderId };
+  return { ok: true, message: isSafeRetry ? "Order sudah tersimpan. Percobaan ulang digabung tanpa membuat duplikat." : "Order manual tersimpan di BQQT PO Master.", orderId: orderId, deduplicated: isSafeRetry };
 }
 
 function updateOrder_(order) {
@@ -510,11 +522,11 @@ function driveFileId_(url) {
 function saveFinance_(transaction) {
   var master = ensureMaster_();
   var batchNo = String(transaction.batch) === "0" ? 0 : Number(transaction.batch || 4);
-  var id = String(transaction.id || "");
-  var isNewTransaction = !id || id.indexOf("NEW-") === 0;
+  var requestedId = String(transaction.id || "");
+  var requestedAsNew = !requestedId || requestedId.indexOf("NEW-") === 0;
+  var id = stableMutationId_("FIN", batchNo, requestedId);
   var isImportedCorrection = id.indexOf("FIN-IMPORT-") === 0;
-  if (!id || id.indexOf("NEW-") === 0) id = "FIN-" + batchNo + "-" + Utilities.getUuid();
-  if (!isNewTransaction && financeWasDeleted_(master, id)) throw new Error("Transaksi ini sudah dihapus dari perangkat lain. Muat ulang dashboard.");
+  if (!requestedAsNew && financeWasDeleted_(master, id)) throw new Error("Transaksi ini sudah dihapus dari perangkat lain. Muat ulang dashboard.");
   var gross = financeAmount_(transaction.usdGross, 10000000, "USD bruto");
   var fee = financeAmount_(transaction.fee, 10000000, "Fee PayPal");
   var usdOut = financeAmount_(transaction.usdOut, 10000000, "USD keluar");
@@ -526,16 +538,29 @@ function saveFinance_(transaction) {
   if (["IDR", "USD"].indexOf(currency) < 0) throw new Error("Mata uang harus IDR atau USD.");
   if (currency === "IDR" && !idrIn && !idrOut) throw new Error("Isi IDR masuk atau IDR keluar.");
   if (currency === "USD" && !gross && !fee && !usdOut) throw new Error("Isi nominal USD.");
-  var row = [
-    id, transaction.date ? new Date(transaction.date + "T00:00:00") : new Date(), batchNo,
-    String(transaction.label || ""), String(transaction.type || "Pendapatan"), currency,
-    idrIn, idrOut, gross, fee, usdOut, gross - fee,
-    String(transaction.status || "-"), String(transaction.paymentMethod || "Manual"),
-    String(transaction.orderId || ""), String(transaction.note || ""), new Date(), isImportedCorrection ? new Date() : (transaction.correctedAt || "")
-  ];
-  upsertRowById_(master.getSheetByName(TABLES.FINANCE.name), id, row);
-  logActivity_(master, "FINANCE", isNewTransaction ? "Transaksi ditambahkan" : "Transaksi diperbarui", String(transaction.label || ""), batchNo === 0 ? "1–3" : batchNo, id, "CMS");
-  return { ok: true, message: (isImportedCorrection ? "Koreksi transaksi " : "Transaksi manual ") + (batchNo === 0 ? "Historis 1–3" : "Batch " + batchNo) + " tersimpan.", transactionId: id };
+  var financeSheet = master.getSheetByName(TABLES.FINANCE.name);
+  var lock = LockService.getScriptLock();
+  var existing = null;
+  try {
+    lock.waitLock(15000);
+    existing = findRowById_(financeSheet, id);
+    var createdAt = existing && existing.values[16] ? existing.values[16] : new Date();
+    var correctedAt = isImportedCorrection ? new Date() : (transaction.correctedAt || (existing && existing.values[17]) || "");
+    var row = [
+      id, transaction.date ? new Date(transaction.date + "T00:00:00") : new Date(), batchNo,
+      String(transaction.label || ""), String(transaction.type || "Pendapatan"), currency,
+      idrIn, idrOut, gross, fee, usdOut, gross - fee,
+      String(transaction.status || "-"), String(transaction.paymentMethod || "Manual"),
+      String(transaction.orderId || ""), String(transaction.note || ""), createdAt, correctedAt
+    ];
+    upsertRowById_(financeSheet, id, row);
+  } finally {
+    try { if (lock.hasLock()) lock.releaseLock(); } catch (ignore) {}
+  }
+  var isNewTransaction = !existing;
+  var isSafeRetry = requestedAsNew && Boolean(existing);
+  logActivity_(master, "FINANCE", isSafeRetry ? "Simpan ulang transaksi tanpa duplikasi" : (isNewTransaction ? "Transaksi ditambahkan" : "Transaksi diperbarui"), String(transaction.label || ""), batchNo === 0 ? "1–3" : batchNo, id, "CMS");
+  return { ok: true, message: isSafeRetry ? "Transaksi sudah tersimpan. Percobaan ulang digabung tanpa membuat duplikat." : (isImportedCorrection ? "Koreksi transaksi " : "Transaksi manual ") + (batchNo === 0 ? "Historis 1–3" : "Batch " + batchNo) + " tersimpan.", transactionId: id, deduplicated: isSafeRetry };
 }
 
 function financeWasDeleted_(master, id) {
@@ -1542,6 +1567,23 @@ function upsertRowById_(sheet, id, row) {
   var target = sheet.getLastRow() + 1;
   for (var r = 1; r < values.length; r++) if (String(values[r][0]) === String(id)) { target = r + 1; break; }
   sheet.getRange(target, 1, 1, row.length).setValues([row]);
+}
+
+function stableMutationId_(prefix, batchNo, requestedId) {
+  var value = String(requestedId || "").trim();
+  if (value && value.indexOf("NEW-") !== 0) return value;
+  if (!value) return prefix + "-" + batchNo + "-" + Utilities.getUuid();
+  var token = value.substring(4).replace(/[^a-zA-Z0-9._:-]/g, "").substring(0, 100);
+  if (!token) token = Utilities.getUuid();
+  return prefix + "-" + batchNo + "-REQ-" + token;
+}
+
+function findRowById_(sheet, id) {
+  var values = sheet.getDataRange().getValues();
+  for (var r = 1; r < values.length; r++) {
+    if (String(values[r][0]) === String(id)) return { rowIndex: r + 1, values: values[r] };
+  }
+  return null;
 }
 
 function updateChoiceQuestion_(form, words, choices, required) {

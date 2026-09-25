@@ -451,6 +451,23 @@ test("finance transactions can be deleted safely and stay deleted after re-impor
   assert.match(styles, /\.danger-button/);
 });
 
+test("order and finance retries reuse one stable mutation id", () => {
+  const code = read("google-apps-script/Code.gs");
+  const page = read("app/page.tsx");
+  assert.match(code, /function stableMutationId_/);
+  assert.match(code, /function findRowById_/);
+  assert.match(code, /-REQ-/);
+  assert.match(code, /Simpan ulang order tanpa duplikasi/);
+  assert.match(code, /Simpan ulang transaksi tanpa duplikasi/);
+  assert.match(code, /lock\.waitLock\(15000\)/);
+  assert.match(page, /function newMutationId/);
+  assert.match(page, /crypto\.randomUUID/);
+  assert.match(page, /order tidak akan dobel/);
+  assert.match(page, /transaksi tidak akan dobel/);
+  assert.doesNotMatch(code, /if \(!orderId \|\| orderId\.indexOf\("NEW-"\) === 0\) orderId = "ORD-" \+ batchNo \+ "-" \+ Utilities\.getUuid\(\)/);
+  assert.doesNotMatch(code, /if \(!id \|\| id\.indexOf\("NEW-"\) === 0\) id = "FIN-" \+ batchNo \+ "-" \+ Utilities\.getUuid\(\)/);
+});
+
 test("PayPal holds become available automatically after 21 days", () => {
   const code = read("google-apps-script/Code.gs");
   const page = read("app/page.tsx");

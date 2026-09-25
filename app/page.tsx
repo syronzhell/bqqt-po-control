@@ -54,6 +54,11 @@ async function cms(action: string, payload: Record<string, unknown> = {}) {
   }
 }
 
+function newMutationId() {
+  const random = typeof crypto !== "undefined" && typeof crypto.randomUUID === "function" ? crypto.randomUUID() : Math.random().toString(36).slice(2);
+  return `NEW-${Date.now()}-${random}`;
+}
+
 function base64UrlBytes(value: string) {
   const padded = value.replace(/-/g, "+").replace(/_/g, "/") + "===".slice((value.length + 3) % 4);
   const binary = atob(padded);
@@ -630,16 +635,21 @@ function Orders({ data, setData, flash, archiveLoading, archiveError, retryArchi
   const filteredLabelIds = filtered.filter(canPrintLabel).map((order) => order.id);
   const allFilteredChecked = filteredLabelIds.length > 0 && filteredLabelIds.every((id) => checked.includes(id));
   async function save(order: Order) {
-    const normalized = { ...order, article: order.items.map((item) => item.article).join(", "), size: order.items.map((item) => item.size).join(", "), qty: order.items.reduce((sum, item) => sum + Number(item.qty || 0), 0) };
-    const result = await cms("updateOrder", { order: normalized });
-    const saved = { ...normalized, id: result.orderId || normalized.id, batchLabel: normalized.batchLabel || `Batch ${normalized.batch}`, batchGroup: normalized.batchGroup || String(normalized.batch) };
-    const activeExists = data.orders.some((item) => item.id === order.id);
-    const orders = activeExists ? data.orders.map((item) => item.id === order.id ? saved : item) : order.legacyLocked ? data.orders : [saved, ...data.orders];
-    const existingAll = data.ordersAll || data.orders;
-    const allExists = existingAll.some((item) => item.id === order.id);
-    const ordersAll = allExists ? existingAll.map((item) => item.id === order.id ? saved : item) : [saved, ...existingAll];
-    setData({ ...data, orders, ordersAll });
-    setSelected(null); flash(data.mode === "demo" ? "Tersimpan di preview. Hubungkan Google untuk data asli." : result.message || "Order tersimpan di Master.");
+    try {
+      const normalized = { ...order, article: order.items.map((item) => item.article).join(", "), size: order.items.map((item) => item.size).join(", "), qty: order.items.reduce((sum, item) => sum + Number(item.qty || 0), 0) };
+      const result = await cms("updateOrder", { order: normalized });
+      const saved = { ...normalized, id: result.orderId || normalized.id, batchLabel: normalized.batchLabel || `Batch ${normalized.batch}`, batchGroup: normalized.batchGroup || String(normalized.batch) };
+      const activeExists = data.orders.some((item) => item.id === order.id);
+      const orders = activeExists ? data.orders.map((item) => item.id === order.id ? saved : item) : order.legacyLocked ? data.orders : [saved, ...data.orders];
+      const existingAll = data.ordersAll || data.orders;
+      const allExists = existingAll.some((item) => item.id === order.id);
+      const ordersAll = allExists ? existingAll.map((item) => item.id === order.id ? saved : item) : [saved, ...existingAll];
+      setData({ ...data, orders, ordersAll });
+      setSelected(null); flash(data.mode === "demo" ? "Tersimpan di preview. Hubungkan Google untuk data asli." : result.message || "Order tersimpan di Master.");
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "Order gagal disimpan.";
+      flash(message.includes("terlalu lama") ? `${message} Popup tetap terbuka; tekan Simpan lagi dengan aman, order tidak akan dobel.` : message);
+    }
   }
   async function remove(order: Order) {
     try {
@@ -662,7 +672,7 @@ function Orders({ data, setData, flash, archiveLoading, archiveError, retryArchi
   }
   function createManual() {
     const first = data.products[0];
-    setSelected({ id: `NEW-${Date.now()}`, batch: data.activeBatch, batchLabel: `Batch ${data.activeBatch}`, batchGroup: String(data.activeBatch), source: "MANUAL", name: "", email: "", phone: "", address: "", country: "", article: first?.article || "", size: first?.sizes[0] || "M", qty: 1, shipping: "pending", note: "", shipmentNote: "", legacyLocked: false, items: [{ article: first?.article || "", size: first?.sizes[0] || "M", qty: 1, stockType: "PO" }] });
+    setSelected({ id: newMutationId(), batch: data.activeBatch, batchLabel: `Batch ${data.activeBatch}`, batchGroup: String(data.activeBatch), source: "MANUAL", name: "", email: "", phone: "", address: "", country: "", article: first?.article || "", size: first?.sizes[0] || "M", qty: 1, shipping: "pending", note: "", shipmentNote: "", legacyLocked: false, items: [{ article: first?.article || "", size: first?.sizes[0] || "M", qty: 1, stockType: "PO" }] });
   }
   useEffect(() => {
     if (!createToken) return;
@@ -877,7 +887,8 @@ function Finance({ data, setData, flash, createToken, onCreateHandled }: { data:
       setSelected(null);
       flash(result.message || "Transaksi tersimpan.");
     } catch (error) {
-      flash(error instanceof Error ? error.message : "Transaksi gagal disimpan.");
+      const message = error instanceof Error ? error.message : "Transaksi gagal disimpan.";
+      flash(message.includes("terlalu lama") ? `${message} Popup tetap terbuka; tekan Simpan lagi dengan aman, transaksi tidak akan dobel.` : message);
     }
   }
 
@@ -912,7 +923,7 @@ function Finance({ data, setData, flash, createToken, onCreateHandled }: { data:
 
   function newTransaction() {
     const batch = filter === "ALL" ? data.activeBatch : Number(filter);
-    setSelected({ id: `NEW-${Date.now()}`, date: new Date().toISOString().slice(0,10), batch, label: "", type: "Pendapatan", currency: "IDR", idrIn: 0, idrOut: 0, usdGross: 0, fee: 0, usdOut: 0, status: "-", paymentMethod: "Manual", orderId: "", note: "" });
+    setSelected({ id: newMutationId(), date: new Date().toISOString().slice(0,10), batch, label: "", type: "Pendapatan", currency: "IDR", idrIn: 0, idrOut: 0, usdGross: 0, fee: 0, usdOut: 0, status: "-", paymentMethod: "Manual", orderId: "", note: "" });
   }
 
   useEffect(() => {
