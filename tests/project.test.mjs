@@ -221,6 +221,19 @@ test("responsive UI has contextual create actions and persistent dark mode", () 
   assert.match(styles, /finance-ledger-panel tbody tr/);
 });
 
+test("iPhone bottom navigation is lifted and dark mode keeps readable contrast", () => {
+  const styles = read("app/globals.css");
+  assert.match(styles, /v2\.12\.10 — iPhone bottom navigation lift/);
+  assert.match(styles, /height:\s*calc\(82px \+ env\(safe-area-inset-bottom\)\)/);
+  assert.match(styles, /padding-bottom:\s*calc\(108px \+ env\(safe-area-inset-bottom\)\)/);
+  assert.match(styles, /\.mobile-bottom-nav \.bottom-create b \{ display: none; \}/);
+  assert.match(styles, /\.mobile-bottom-nav \.bottom-create > span[\s\S]*border-radius:\s*50%/);
+  assert.match(styles, /data-theme="dark"\] \.mobile-menu-intro[\s\S]*background:\s*linear-gradient/);
+  assert.match(styles, /--muted:\s*#b9bdb4/);
+  assert.match(styles, /data-theme="dark"\] \.field,/);
+  assert.match(styles, /data-theme="dark"\] \.table-link/);
+});
+
 test("iPhone PWA uses a dedicated Menu page without duplicate mobile chrome", () => {
   const page = read("app/page.tsx");
   const styles = read("app/globals.css");

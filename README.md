@@ -1,4 +1,12 @@
-# BQQT PO Control v2.12.9 — Anti Duplikat Saat Retry
+# BQQT PO Control v2.12.10 — Mobile UI & Dark Contrast
+
+## Perubahan v2.12.10
+
+- Bottom navigation iPhone dinaikkan dan diberi ruang aman di atas home indicator.
+- Tombol tambah tengah berbentuk lingkaran dan label bawahnya disembunyikan agar tidak terpotong.
+- Header halaman Menu tetap gelap dan terbaca ketika dark mode aktif.
+- Kontras teks, card, border, input, tabel, dan status diperkuat pada dark mode.
+- Ini patch UI saja. Apps Script dan struktur data tetap memakai v2.12.9.
 
 ## Perubahan v2.12.9
 
