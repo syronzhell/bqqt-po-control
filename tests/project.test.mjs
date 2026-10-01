@@ -363,7 +363,12 @@ test("order and finance recap PDFs are authenticated and date-filtered", () => {
   assert.match(route, /isAuthenticated/);
   assert.match(route, /async function orderReport/);
   assert.match(route, /function articleIdentity/);
-  assert.match(route, /BQQT-\$\{Number\(sku\[1\]\)\}/);
+  assert.match(route, /function articleParts/);
+  assert.match(route, /label: "CODE"/);
+  assert.match(route, /label: "ARTIKEL"/);
+  assert.match(route, /label: "JENIS"/);
+  assert.match(route, /parts\.code !== "-"/);
+  assert.doesNotMatch(route, /\$\{item\.article\} \| Size/);
   assert.match(route, /function recapForOrders/);
   assert.match(route, /stockType: "PO" \| "READY_STOCK"/);
   assert.match(route, /function drawProductionTable/);

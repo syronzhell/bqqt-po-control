@@ -1,4 +1,11 @@
-# Cara Pasang BQQT PO Control v2.12.11
+# Cara Pasang BQQT PO Control v2.12.12
+
+## Update dari v2.12.11
+
+1. Extract `BQQT_PO_CONTROL_v2.12.12_RECAP_ARTIKEL_BERSIH.zip`.
+2. Upload seluruh isinya ke repository GitHub yang sama lalu commit.
+3. Tunggu Vercel selesai deploy.
+4. Apps Script tidak berubah pada update ini, jadi `Code.gs` tidak perlu ditempel atau di-deploy ulang.
 
 Panduan ini dibuat pelan-pelan. Jangan loncat langkah.
 
@@ -17,7 +24,7 @@ Yang perlu disiapkan:
 1. Akun Google yang bisa membuka Form dan Sheet Batch 4.
 2. Akun GitHub.
 3. Akun Vercel.
-4. ZIP `BQQT_PO_CONTROL_v2.12.11_AUTO_SYNC_ARTIKEL_BATCH.zip`.
+4. ZIP `BQQT_PO_CONTROL_v2.12.12_RECAP_ARTIKEL_BERSIH.zip`.
 
 ## Jika versi lama sudah terpasang
 

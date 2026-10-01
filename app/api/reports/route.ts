@@ -126,7 +126,7 @@ async function writer(title: string, subtitle: string) {
   return { pdf, regular, bold, text, rule, section, ensure, get page() { return page; }, get y() { return y; }, set y(value: number) { y = value; } };
 }
 
-type ProductionRecap = { article: string; M: number; L: number; XL: number; XXL: number; XXXL: number; OTHER: number; total: number };
+type ProductionRecap = { code: string; article: string; kind: string; M: number; L: number; XL: number; XXL: number; XXXL: number; OTHER: number; total: number };
 
 function orderBatchKey(order: Order) {
   return String(order.batchGroup || order.batch || "").trim();
@@ -146,17 +146,46 @@ function articleLabel(value: string) {
     .trim() || "Artikel tanpa nama";
 }
 
+const ARTICLE_KINDS = [
+  { pattern: /^(?:tee|t\s*-?\s*shirt|shirt)$/i, label: "Tee" },
+  { pattern: /^(?:longsleeve|long\s+sleeve)$/i, label: "Longsleeve" },
+  { pattern: /^hoodie$/i, label: "Hoodie" },
+  { pattern: /^(?:crewneck|sweatshirt)$/i, label: "Crewneck" },
+  { pattern: /^(?:jacket|jaket)$/i, label: "Jacket" },
+  { pattern: /^(?:hat|cap|snapback)$/i, label: "Hat" },
+  { pattern: /^(?:totebag|tote\s+bag)$/i, label: "Totebag" },
+  { pattern: /^(?:shorts|pants)$/i, label: "Bottom" },
+] as const;
+
+function canonicalArticleKind(value: string) {
+  const clean = safeText(value).trim();
+  return ARTICLE_KINDS.find((kind) => kind.pattern.test(clean))?.label || "";
+}
+
+function articleParts(value: string) {
+  const original = articleLabel(value);
+  const codeMatch = original.match(/\bBQQT[\s_-]*0*(\d+)\b/i);
+  const code = codeMatch ? `BQQT ${codeMatch[1].padStart(3, "0")}` : "-";
+  const withoutPrice = original
+    .replace(/\(\s*(?:pre\s*-\s*order|ready\s*stock)\s*\)/gi, " ")
+    .replace(/\bRp\.?\s*[\d.,]+/gi, " ")
+    .replace(/\$\s*[\d.,]+|[\d.,]+\s*\$/g, " ")
+    .replace(codeMatch?.[0] || /^$/, " ");
+  const segments = withoutPrice
+    .split(/\s+-\s+/)
+    .map((segment) => segment.replace(/^[/\s]+|[/\s]+$/g, "").trim())
+    .filter(Boolean);
+  const kindIndex = segments.findIndex((segment) => Boolean(canonicalArticleKind(segment)));
+  const kind = kindIndex >= 0 ? canonicalArticleKind(segments[kindIndex]) : "-";
+  const article = segments.filter((_, index) => index !== kindIndex).join(" - ") || (code !== "-" ? "Artikel tanpa nama" : original);
+  return { code, article, kind };
+}
+
 function articleIdentity(value: string) {
-  const label = articleLabel(value);
-  const sku = label.match(/\bBQQT[\s_-]*0*(\d+)\b/i);
-  if (sku) return `BQQT-${Number(sku[1])}`;
-  return label
+  const parts = articleParts(value);
+  if (parts.code !== "-") return parts.code.replace(" ", "-");
+  return `${parts.article} ${parts.kind}`
     .toLowerCase()
-    .replace(/\(\s*pre\s*-\s*order\s*\)/gi, " ")
-    .replace(/\bpre\s*-\s*order\b/gi, " ")
-    .replace(/\brp\.?\s*[\d.,]+/gi, " ")
-    .replace(/\b\d+(?:[.,]\d+)?\s*\$/g, " ")
-    .replace(/\$\s*\d+(?:[.,]\d+)?/g, " ")
     .replace(/[^a-z0-9]+/g, " ")
     .replace(/\s+/g, " ")
     .trim() || "artikel-tanpa-nama";
@@ -168,9 +197,10 @@ function recapForOrders(orders: Order[], stockType: "PO" | "READY_STOCK") {
     for (const item of order.items || []) {
       const itemStockType = String(item.stockType || "PO").toUpperCase() === "READY_STOCK" ? "READY_STOCK" : "PO";
       if (itemStockType !== stockType) continue;
-      const article = articleLabel(String(item.article || "Artikel tanpa nama"));
-      const identity = articleIdentity(article);
-      const recap = grouped.get(identity) || { article, M: 0, L: 0, XL: 0, XXL: 0, XXXL: 0, OTHER: 0, total: 0 };
+      const rawArticle = articleLabel(String(item.article || "Artikel tanpa nama"));
+      const parts = articleParts(rawArticle);
+      const identity = articleIdentity(rawArticle);
+      const recap = grouped.get(identity) || { ...parts, M: 0, L: 0, XL: 0, XXL: 0, XXXL: 0, OTHER: 0, total: 0 };
       const qty = Math.max(0, Number(item.qty || 0));
       recap[normalizeSize(item.size) as keyof Pick<ProductionRecap, "M" | "L" | "XL" | "XXL" | "XXXL" | "OTHER">] += qty;
       recap.total += qty;
@@ -182,7 +212,9 @@ function recapForOrders(orders: Order[], stockType: "PO" | "READY_STOCK") {
 
 function drawProductionTable(out: Awaited<ReturnType<typeof writer>>, recap: ProductionRecap[], totalLabel = "TOTAL PRODUKSI") {
   const columns = [
-    { label: "ARTIKEL", key: "article", width: 263, align: "left" },
+    { label: "CODE", key: "code", width: 56, align: "left" },
+    { label: "ARTIKEL", key: "article", width: 132, align: "left" },
+    { label: "JENIS", key: "kind", width: 75, align: "left" },
     { label: "M", key: "M", width: 28, align: "center" },
     { label: "L", key: "L", width: 28, align: "center" },
     { label: "XL", key: "XL", width: 32, align: "center" },
@@ -210,15 +242,17 @@ function drawProductionTable(out: Awaited<ReturnType<typeof writer>>, recap: Pro
   const ensureRow = (height: number) => { if (out.ensure(height + 4)) drawHeader(); };
   drawHeader();
   recap.forEach((item, index) => {
-    const articleLines = wrap(item.article, out.regular, 7.5, columns[0].width - 14).slice(0, 3);
-    const height = Math.max(24, articleLines.length * 10 + 10);
+    const textColumns = columns.slice(0, 3);
+    const textLines = textColumns.map((column) => wrap(String(item[column.key]), column.key === "code" ? out.bold : out.regular, 7.2, column.width - 12).slice(0, 3));
+    const height = Math.max(24, Math.max(...textLines.map((lines) => lines.length)) * 10 + 10);
     ensureRow(height);
     out.page.drawRectangle({ x: left, y: out.y - height, width: tableWidth, height, color: index % 2 ? rgb(0.975, 0.975, 0.965) : rgb(1, 1, 1), borderColor: border, borderWidth: 0.5 });
     let x = left;
-    for (const column of columns) {
+    for (const [columnIndex, column] of columns.entries()) {
       if (x > left) out.page.drawLine({ start: { x, y: out.y }, end: { x, y: out.y - height }, thickness: 0.4, color: border });
-      if (column.key === "article") {
-        articleLines.forEach((line, lineIndex) => out.page.drawText(line, { x: x + 7, y: out.y - 15 - lineIndex * 10, size: 7.5, font: out.regular, color: rgb(0.08, 0.08, 0.08) }));
+      if (columnIndex < 3) {
+        const font = column.key === "code" ? out.bold : out.regular;
+        textLines[columnIndex].forEach((line, lineIndex) => out.page.drawText(line, { x: x + 6, y: out.y - 15 - lineIndex * 10, size: 7.2, font, color: rgb(0.08, 0.08, 0.08) }));
       } else {
         const value = String(item[column.key]);
         const font = column.key === "total" ? out.bold : out.regular;
@@ -233,8 +267,8 @@ function drawProductionTable(out: Awaited<ReturnType<typeof writer>>, recap: Pro
   ensureRow(26);
   out.page.drawRectangle({ x: left, y: out.y - 26, width: tableWidth, height: 26, color: rgb(0.08, 0.08, 0.08) });
   out.page.drawText(totalLabel, { x: left + 7, y: out.y - 17, size: 7.5, font: out.bold, color: rgb(1, 1, 1) });
-  let x = left + columns[0].width;
-  for (const column of columns.slice(1)) {
+  let x = left + columns.slice(0, 3).reduce((sum, column) => sum + column.width, 0);
+  for (const column of columns.slice(3)) {
     const value = String(totals[column.key as keyof typeof totals]);
     const width = out.bold.widthOfTextAtSize(value, 7.5);
     out.page.drawText(value, { x: x + (column.width - width) / 2, y: out.y - 17, size: 7.5, font: out.bold, color: column.key === "total" ? rgb(0.91, 1, 0) : rgb(1, 1, 1) });
@@ -253,11 +287,11 @@ async function orderReport(allOrders: Order[], batch: string) {
   const out = await writer(`ORDER RECAP - ${label.toUpperCase()}`, `${orders.length} order | ${poCount} item PO | ${readyCount} ready stock | Dibuat ${reportTimestamp()}`);
 
   out.section("Rekap produksi PO");
-  if (!poRecap.length) out.text("Belum ada item PO pada batch ini.");
+  if (!poRecap.length) out.text("Belum ada item PO pada batch ini.", { gap: 10 });
   else drawProductionTable(out, poRecap);
 
   out.section("Rekap ready stock");
-  if (!readyRecap.length) out.text("Belum ada item ready stock pada batch ini.");
+  if (!readyRecap.length) out.text("Belum ada item ready stock pada batch ini.", { gap: 10 });
   else drawProductionTable(out, readyRecap, "TOTAL READY STOCK");
 
   out.section("Detail order dan data koreksi");
@@ -268,7 +302,11 @@ async function orderReport(allOrders: Order[], batch: string) {
     out.text(`${flags} | ${order.id}`, { size: 7.5, color: rgb(0.43, 0.43, 0.43), gap: 2 });
     out.text(`Kontak: ${order.email || "-"}${order.phone ? ` | ${order.phone}` : ""}`, { size: 8, indent: 8 });
     if (order.address) out.text(`Alamat: ${order.address}`, { size: 8, indent: 8 });
-    order.items.forEach((item) => out.text(`- ${item.qty}x ${item.article} | Size ${item.size || "-"} | ${item.stockType === "READY_STOCK" ? "READY STOCK" : "PO"}`, { size: 8, indent: 8 }));
+    order.items.forEach((item) => {
+      const parts = articleParts(item.article);
+      const itemLabel = [parts.code !== "-" ? parts.code : "", parts.article, parts.kind !== "-" ? parts.kind : ""].filter(Boolean).join(" | ");
+      out.text(`- ${item.qty}x ${itemLabel} | Size ${item.size || "-"} | ${item.stockType === "READY_STOCK" ? "READY STOCK" : "PO"}`, { size: 8, indent: 8 });
+    });
     if (order.shipmentNote) out.text(`Note shipment: ${order.shipmentNote}`, { size: 8, bold: true, indent: 8 });
     if (order.note) out.text(`Note order: ${order.note}`, { size: 8, indent: 8 });
     out.text(`File: Bukti TF ${order.proofUrl ? "ADA" : "-"} | Label ${order.labelUrl ? "ADA" : "-"}`, { size: 7.5, color: rgb(0.43, 0.43, 0.43), indent: 8 });

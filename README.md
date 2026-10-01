@@ -1,3 +1,12 @@
+# BQQT PO Control v2.12.12 — Recap Artikel Bersih
+
+## Perubahan v2.12.12
+
+- Tabel recap produksi memisahkan identitas barang menjadi `CODE`, `ARTIKEL`, dan `JENIS`.
+- Jenis produk seperti Tee, Longsleeve, Hoodie, Crewneck, Jacket, Hat, dan Totebag dikenali dari nama artikel.
+- Harga USD/IDR dan teks status Pre-Order/Ready Stock dibuang dari tabel produksi dan detail order PDF.
+- Berlaku untuk Batch 4, Batch 5, serta semua batch berikutnya tanpa mengubah data sumber.
+
 # BQQT PO Control v2.12.11 — Auto Sync Artikel Batch
 
 ## Perubahan v2.12.11
