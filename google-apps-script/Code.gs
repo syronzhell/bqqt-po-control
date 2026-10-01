@@ -1,5 +1,5 @@
 /**
- * BQQT PO CONTROL v2.12.9 — retry-safe order and finance saves.
+ * BQQT PO CONTROL v2.12.11 — active-batch Form article sync.
  *
  * SAFETY CONTRACT
  * - V1 and Batch 4 are READ ONLY.
@@ -39,7 +39,7 @@ var TABLES = {
 };
 
 function doGet() {
-  return json_({ ok: true, service: "BQQT PO CONTROL v2.12.9", status: "ready", safety: "legacy-read-only" });
+  return json_({ ok: true, service: "BQQT PO CONTROL v2.12.11", status: "ready", safety: "legacy-read-only" });
 }
 
 function doPost(e) {
@@ -155,10 +155,12 @@ function snapshot_(options) {
   for (var i = 0; i < batches.length; i++) if (batches[i].status === "ACTIVE" && Number(batches[i].number)) active = Number(batches[i].number);
 
   var productSync = { added: 0, message: "" };
-  if (force && active === 4) {
+  if (force) {
     try {
-      var batch4FormId = props.getProperty(CFG.B4_FORM_ID);
-      if (batch4FormId) productSync = syncBatch4ProductsFromForm_(master, FormApp.openById(batch4FormId));
+      var activeBatch = findBatch_(batches, active);
+      var activeFormId = activeBatch && activeBatch.formId;
+      if (!activeFormId && active === 4) activeFormId = props.getProperty(CFG.B4_FORM_ID);
+      if (activeFormId) productSync = syncBatchProductsFromForm_(master, active, FormApp.openById(activeFormId));
     } catch (productSyncError) {
       productSync.message = "Order berhasil disinkronkan, tetapi daftar artikel Form gagal dibaca: " + productSyncError.message;
       console.warn(productSync.message);
@@ -983,10 +985,22 @@ function setBatchStatus_(payload) {
     sheet.getRange(target + 1, 8).setValue(new Date());
   }
   sheet.getRange(target + 1, 4).setValue(status);
-  if (String(values[target][12]) === "MASTER") setFormAccepting_(values[target][11] || values[target][4], status === "ACTIVE");
+  var isMasterBatch = String(values[target][12]) === "MASTER";
+  if (isMasterBatch) setFormAccepting_(values[target][11] || values[target][4], status === "ACTIVE");
+  var productSync = { added: 0, message: "" };
+  if (status === "ACTIVE" && isMasterBatch) {
+    try {
+      var formId = values[target][11] || resolveFileId_(values[target][4]);
+      if (formId) productSync = syncBatchProductsFromForm_(master, batchNo, FormApp.openById(formId));
+    } catch (productSyncError) {
+      productSync.message = "Batch aktif, tetapi katalog artikel Form belum tersinkron: " + productSyncError.message;
+      console.warn(productSync.message);
+    }
+  }
   var suffix = String(values[target][12]) === "LEGACY_READ_ONLY" ? " Form lama tidak diubah." : "";
   logActivity_(master, "BATCH", "Status batch diubah", "Batch " + batchNo + " → " + status, batchNo, "batch-" + batchNo, "CMS");
-  return { ok: true, message: "Batch " + batchNo + " sekarang " + status + "." + suffix };
+  var syncSuffix = productSync.message ? " " + productSync.message : "";
+  return { ok: true, message: "Batch " + batchNo + " sekarang " + status + "." + suffix + syncSuffix, productSync: productSync };
 }
 
 function logActivity_(master, type, title, detail, batchNo, referenceId, source) {
@@ -1107,16 +1121,18 @@ function saveProducts_(master, batchNo, products) {
 }
 
 function seedBatch4Products_(master, form) {
-  return syncBatch4ProductsFromForm_(master, form);
+  return syncBatchProductsFromForm_(master, 4, form);
 }
 
-function syncBatch4ProductsFromForm_(master, form) {
+function syncBatchProductsFromForm_(master, batchNo, form) {
+  batchNo = Number(batchNo);
+  if (!batchNo) throw new Error("Nomor batch tidak valid.");
   var choices = readFormChoices_(form, ["article", "artikel"]);
-  if (!choices.length) throw new Error("Pilihan Article/Artikel tidak ditemukan di Form Batch 4.");
+  if (!choices.length) throw new Error("Pilihan Article/Artikel tidak ditemukan di Form Batch " + batchNo + ".");
   var formSizes = readFormChoices_(form, ["size", "ukuran"]);
   if (!formSizes.length) formSizes = ["M", "L", "XL", "XXL", "Other"];
 
-  var existing = readProducts_(master, 4);
+  var existing = readProducts_(master, batchNo);
   var seen = {};
   for (var e = 0; e < existing.length; e++) seen[normalizeHeader_(existing[e].article)] = true;
 
@@ -1126,14 +1142,14 @@ function syncBatch4ProductsFromForm_(master, form) {
     var article = String(choices[i] || "").trim();
     var key = normalizeHeader_(article);
     if (!key || seen[key]) continue;
-    var id = "PROD-4-FORM-" + Utilities.getUuid();
-    upsertRowById_(sheet, id, [id, 4, article, 0, 0, formSizes.join(", "), true, new Date()]);
+    var id = "PROD-" + batchNo + "-FORM-" + Utilities.getUuid();
+    upsertRowById_(sheet, id, [id, batchNo, article, 0, 0, formSizes.join(", "), true, new Date()]);
     seen[key] = true;
     added++;
   }
   if (added) {
     CacheService.getScriptCache().remove("SNAPSHOT_V2100_LIGHT");
-    logActivity_(master, "SYSTEM", "Artikel Form disinkronkan", added + " artikel baru ditambahkan ke dropdown manual", 4, "batch-4", "FORM");
+    logActivity_(master, "SYSTEM", "Artikel Form disinkronkan", added + " artikel baru ditambahkan ke dropdown manual Batch " + batchNo, batchNo, "batch-" + batchNo, "FORM");
   }
   return { added: added, message: added ? added + " artikel baru dari Form masuk ke dropdown manual." : "Data terbaru sudah sinkron. Tidak ada artikel Form baru." };
 }

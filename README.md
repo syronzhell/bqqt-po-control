@@ -1,3 +1,12 @@
+# BQQT PO Control v2.12.11 — Auto Sync Artikel Batch
+
+## Perubahan v2.12.11
+
+- Saat Batch 5 dan batch berikutnya diaktifkan, pilihan artikel dari Google Form batch tersebut otomatis ditambahkan ke dropdown input manual CMS.
+- Tombol **Sync** kembali membaca Form milik batch aktif, sehingga artikel yang ditambahkan setelah batch dibuat ikut muncul tanpa copy-paste.
+- Sinkronisasi aman dan idempotent: artikel lama tidak diduplikasi, respons Form dan order yang sudah ada tidak diubah.
+- Batch 4 tetap didukung dengan perilaku yang sama.
+
 # BQQT PO Control v2.12.10 — Mobile UI & Dark Contrast
 
 ## Perubahan v2.12.10

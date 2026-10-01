@@ -1,4 +1,4 @@
-# Cara Pasang BQQT PO Control v2.10.0
+# Cara Pasang BQQT PO Control v2.12.11
 
 Panduan ini dibuat pelan-pelan. Jangan loncat langkah.
 
@@ -17,15 +17,15 @@ Yang perlu disiapkan:
 1. Akun Google yang bisa membuka Form dan Sheet Batch 4.
 2. Akun GitHub.
 3. Akun Vercel.
-4. ZIP `BQQT_PO_CONTROL_VERCEL_v2.10.0_BATCH_RECAP_FORM_EDIT.zip`.
+4. ZIP `BQQT_PO_CONTROL_v2.12.11_AUTO_SYNC_ARTIKEL_BATCH.zip`.
 
 ## Jika versi lama sudah terpasang
 
-1. Extract ZIP v2.10.0. Paket ini menambahkan recap produksi rapi per batch, tombol Edit Form hasil generate, pelepasan otomatis hold PayPal setelah 21 hari, hapus transaksi aman, label otomatis 80 mm, checklist pembayaran ongkir, edit transaksi historis, dan security hardening.
+1. Extract ZIP v2.12.11. Paket ini menambahkan sinkron artikel Google Form untuk semua batch baru, sekaligus membawa seluruh fitur versi sebelumnya.
 2. Upload seluruh isi folder hasil extract ke repository GitHub yang sama.
 3. GitHub otomatis menandai file lama sebagai **changed**. Tidak ada tombol izin replace khusus.
 4. Klik **Commit changes** dan tunggu Vercel selesai deploy.
-5. Di project Apps Script `BQQT PO CMS BRIDGE`, ganti seluruh isi `Code.gs` dengan versi v2.10.0. Langkah ini wajib agar recap per batch dan tautan Edit Form ikut aktif.
+5. Di project Apps Script `BQQT PO CMS BRIDGE`, ganti seluruh isi `Code.gs` dengan file v2.12.11 dari folder `google-apps-script`. Langkah ini wajib agar artikel Form Batch 5 dan batch berikutnya ikut masuk ke dropdown CMS.
 6. `appsscript.json` tidak berubah dari v2.9.3. Kalau manifest notifikasi sebelumnya sudah terpasang, tidak perlu diganti lagi.
 7. Klik Save.
 8. Di bagian atas editor, pilih fungsi **BQQT_AUTHORIZE_NOTIFICATIONS**.
@@ -35,7 +35,7 @@ Yang perlu disiapkan:
 12. Klik ikon pensil pada deployment Web App.
 13. Pada **Version**, pilih **New version**, lalu klik **Deploy**.
 14. URL `/exec` dan data lama tetap sama. Pastikan `ADMIN_PASSWORD` minimal 12 karakter dan `SESSION_SECRET` minimal 32 karakter; versi ini sengaja menolak login default/lemah.
-15. Login CMS lalu klik **Sync**.
+15. Login CMS lalu klik **Sync**. Kalau Batch 5 sudah aktif sebelum update, langkah ini langsung menarik artikel terbarunya dari Form.
 16. Di iPhone, buka CMS melalui Safari → Share → **Add to Home Screen**.
 17. Buka ikon **BQQT PO**, login, lalu tekan ikon lonceng/**Aktifkan notifikasi**.
 18. Tekan **Allow** saat iPhone meminta izin. Notifikasi tes akan dikirim.
