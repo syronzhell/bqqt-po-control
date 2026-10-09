@@ -1,3 +1,32 @@
+# Cara Pasang BQQT PO Control v2.13.1
+
+## Paket final gabungan
+
+Gunakan hanya `BQQT_PO_CONTROL_v2.13.1_BATCH_FACTORY_RECAP_LENGKAP.zip`. Paket v2.13.0 sebelumnya tidak perlu dipasang.
+
+Paket ini sekaligus berisi:
+
+- Upload foto, code, jenis, nama/desain, dan warna saat Generate Batch.
+- Foto otomatis masuk ke pilihan artikel Google Form.
+- Recap PO dan Ready Stock dengan Code, Artikel, Jenis, Warna, semua size, dan Total.
+
+Cara pasangnya tetap sama: upload project ke GitHub/Vercel, ganti seluruh `Code.gs`, lalu deploy ulang Apps Script sebagai **New version**.
+
+# Cara Pasang BQQT PO Control v2.13.0
+
+## Update dari v2.12.12
+
+1. Extract `BQQT_PO_CONTROL_v2.13.0_BATCH_FACTORY_FOTO.zip`.
+2. Upload seluruh file project ke GitHub lalu tunggu Vercel berstatus **Ready**.
+3. Buka project Apps Script `BQQT PO CMS BRIDGE`.
+4. Ganti seluruh isi `Code.gs` dengan file v2.13.0 dari folder `google-apps-script`.
+5. Klik **Deploy → Manage deployments → Edit → New version → Deploy**.
+6. Jalankan/izinkan ulang Apps Script jika Google meminta izin Drive dan Form.
+7. Di CMS, buka **Generate batch**. Isi code, jenis, nama/desain, warna, harga, size, dan pilih foto tiap artikel.
+8. Pertanyaan **Article/Artikel** pada Form template harus bertipe **Multiple choice** atau **Checkboxes** agar foto tampil di pilihan.
+
+Kalau muncul pesan `Google Forms API ... has not been used`, aktifkan **Google Forms API** satu kali pada Google Cloud project yang tertaut ke Apps Script, lalu Generate ulang.
+
 # Cara Pasang BQQT PO Control v2.12.12
 
 ## Update dari v2.12.11

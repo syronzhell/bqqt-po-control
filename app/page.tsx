@@ -4,7 +4,17 @@ import { FormEvent, useEffect, useMemo, useState } from "react";
 import { Icon } from "@/components/Icon";
 import type { ActivityItem, Batch, FinanceSummary, FinanceTransaction, Order, OrderItem, Product, RecapItem, Snapshot, View } from "@/lib/types";
 
-type ProductDraft = { name: string; priceIdr: string; priceUsd: string; sizes: string };
+type ProductDraft = {
+  code: string;
+  name: string;
+  kind: string;
+  color: string;
+  priceIdr: string;
+  priceUsd: string;
+  sizes: string;
+  photo: File | null;
+  photoPreview: string;
+};
 type FinanceImportPreview = { sourceName: string; totalRows: number; historyRows: number; batch4Rows: number; firstDate: string; lastDate: string; totals: { idrIn: number; idrOut: number; usdGross: number; fee: number; usdOut: number } };
 type OrdersArchiveResponse = { ok: boolean; orders: Order[]; historyStats: { orders: number; items: number } };
 type FinanceArchiveResponse = { ok: boolean; financeAll: FinanceSummary };
@@ -48,6 +58,57 @@ async function cms(action: string, payload: Record<string, unknown> = {}) {
     return data;
   } catch (error) {
     if (error instanceof DOMException && error.name === "AbortError") throw new Error("Google terlalu lama merespons. Coba lagi.");
+    throw error;
+  } finally {
+    window.clearTimeout(timeout);
+  }
+}
+
+function emptyProductDraft(): ProductDraft {
+  return { code: "", name: "", kind: "Tee", color: "", priceIdr: "160000", priceUsd: "16", sizes: "M, L, XL, XXL", photo: null, photoPreview: "" };
+}
+
+async function optimizedProductPhoto(file: File) {
+  if (!file.type.startsWith("image/")) throw new Error("File foto harus berupa gambar.");
+  const sourceUrl = URL.createObjectURL(file);
+  try {
+    const image = await new Promise<HTMLImageElement>((resolve, reject) => {
+      const element = new Image();
+      element.onload = () => resolve(element);
+      element.onerror = () => reject(new Error("Foto tidak bisa dibaca. Gunakan JPG, PNG, atau WebP."));
+      element.src = sourceUrl;
+    });
+    const maxSide = 1400;
+    const scale = Math.min(1, maxSide / Math.max(image.naturalWidth, image.naturalHeight));
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.max(1, Math.round(image.naturalWidth * scale));
+    canvas.height = Math.max(1, Math.round(image.naturalHeight * scale));
+    const context = canvas.getContext("2d");
+    if (!context) throw new Error("Browser gagal menyiapkan foto.");
+    context.fillStyle = "#ffffff";
+    context.fillRect(0, 0, canvas.width, canvas.height);
+    context.drawImage(image, 0, 0, canvas.width, canvas.height);
+    return await new Promise<Blob>((resolve, reject) => canvas.toBlob((blob) => blob ? resolve(blob) : reject(new Error("Foto gagal dikompres.")), "image/jpeg", .84));
+  } finally {
+    URL.revokeObjectURL(sourceUrl);
+  }
+}
+
+async function uploadProductPhoto(file: File, batchNo: number, productCode: string) {
+  const photo = await optimizedProductPhoto(file);
+  const body = new FormData();
+  body.set("file", photo, `${productCode || "artikel"}.jpg`);
+  body.set("batchNo", String(batchNo));
+  body.set("productCode", productCode);
+  const controller = new AbortController();
+  const timeout = window.setTimeout(() => controller.abort(), 45000);
+  try {
+    const response = await fetch("/api/product-images", { method: "POST", body, signal: controller.signal });
+    const result = await response.json();
+    if (!response.ok || result.ok === false) throw new Error(result.detail ? `${result.message} ${result.detail}` : result.message || "Upload foto gagal.");
+    return result as { imageFileId?: string; imageUrl?: string };
+  } catch (error) {
+    if (error instanceof DOMException && error.name === "AbortError") throw new Error("Upload foto terlalu lama. Coba lagi.");
     throw error;
   } finally {
     window.clearTimeout(timeout);
@@ -1019,11 +1080,45 @@ function TransactionEditor({ transaction, batches, orders, onClose, onSave, onDe
 
 function GenerateBatch({ data, setData, navigate, flash }: { data: Snapshot; setData: (data: Snapshot) => void; navigate: (view: View) => void; flash: (message: string) => void }) {
   const nextNumber = Math.max(4, ...data.batches.map((batch) => Number(batch.number) || 0)) + 1;
-  const [batchNo, setBatchNo] = useState(String(nextNumber)); const [name, setName] = useState(`PO Batch ${nextNumber}`); const [closeDate, setCloseDate] = useState(""); const [busy, setBusy] = useState(false);
-  const [products, setProducts] = useState<ProductDraft[]>([{ name: "", priceIdr: "160000", priceUsd: "16", sizes: "M, L, XL, XXL" }]);
-  function updateProduct(index: number, key: keyof ProductDraft, value: string) { setProducts(products.map((item, i) => i === index ? { ...item, [key]: value } : item)); }
-  async function submit(event: FormEvent) { event.preventDefault(); if (products.some((product) => !product.name.trim())) return flash("Nama artikel belum lengkap."); setBusy(true); try { const result = await cms("createBatch", { batchNo: Number(batchNo), name, closeDate, products: products.map((product) => ({ ...product, priceIdr: Number(product.priceIdr), priceUsd: Number(product.priceUsd), sizes: product.sizes.split(",").map((size) => size.trim()).filter(Boolean) })) }); const batch: Batch = result.batch || { id: `batch-${batchNo}`, number: Number(batchNo), name, status: "DRAFT", orders: 0, items: 0, formUrl: "", sheetUrl: "", color: "#eaff00", note: "Preview lokal — belum dibuat di Google Drive." }; setData({ ...data, batches: [...data.batches, batch] }); flash(result.message || "Batch berhasil dibuat."); navigate("batches"); } catch (error) { flash(error instanceof Error ? error.message : "Generate batch gagal."); } finally { setBusy(false); } }
-  return <><PageTitle kicker="BATCH FACTORY" title="Generate Form PO baru." copy="Sistem menyalin Form Batch 4 tanpa mengubah aslinya, lalu menaruh respons batch baru sebagai tab baru di satu BQQT PO Master."/><form className="generator-layout" onSubmit={submit}><div className="generator-main"><section className="panel form-section"><div className="section-number">01</div><div className="section-content"><h2>Identitas batch</h2><p>Nama ini dipakai di Form dan daftar batch.</p><div className="form-grid"><Field label="Nomor batch"><input min="5" type="number" value={batchNo} onChange={(e) => setBatchNo(e.target.value)} required/></Field><Field label="Tanggal tutup"><input type="date" value={closeDate} onChange={(e) => setCloseDate(e.target.value)}/></Field><Field label="Nama batch" wide><input value={name} onChange={(e) => setName(e.target.value)} required/></Field></div></div></section><section className="panel form-section"><div className="section-number">02</div><div className="section-content"><div className="section-title-row"><div><h2>Artikel PO</h2><p>Artikel ini menjadi pilihan di Form dan dropdown order manual.</p></div><button type="button" className="button outline small" onClick={() => setProducts([...products, { name: "", priceIdr: "160000", priceUsd: "16", sizes: "M, L, XL, XXL" }])}><Icon name="plus"/>Artikel</button></div><div className="product-stack">{products.map((product, index) => <div className="product-row" key={index}><span className="product-index">{String(index + 1).padStart(2,"0")}</span><div className="form-grid"><Field label="Nama artikel" wide><input value={product.name} onChange={(e) => updateProduct(index,"name",e.target.value)} placeholder="Bqqt 024 — Tee — Artwork — Black"/></Field><Field label="Harga IDR"><input value={product.priceIdr} onChange={(e) => updateProduct(index,"priceIdr",e.target.value)} inputMode="numeric"/></Field><Field label="Harga USD"><input value={product.priceUsd} onChange={(e) => updateProduct(index,"priceUsd",e.target.value)} inputMode="decimal"/></Field><Field label="Size" wide><input value={product.sizes} onChange={(e) => updateProduct(index,"sizes",e.target.value)} placeholder="M, L, XL, XXL"/></Field></div>{products.length > 1 && <button type="button" className="icon-button danger" onClick={() => setProducts(products.filter((_,i) => i !== index))}><Icon name="close"/></button>}</div>)}</div></div></section></div><aside className="panel generate-summary"><span className="eyebrow">WILL BE CREATED</span><h2>Batch {batchNo || "—"}</h2><div className="create-list"><CreateItem icon="form" title="Google Form" text="Copy Form Batch 4"/><CreateItem icon="sheet" title={`Tab FORM_B${batchNo || "X"}`} text="Di BQQT PO Master"/><CreateItem icon="layers" title="Produk & batch" text="Masuk dropdown CMS"/><CreateItem icon="money" title="Finance kosong" text="Siap dicatat per batch"/></div><div className="summary-count"><span>ARTIKEL</span><b>{products.length}</b></div><button className="button primary wide" disabled={busy}>{busy ? "Membuat Form…" : "Generate batch"}</button><small>Form dan file lama tidak diubah.</small></aside></form></>;
+  const [batchNo, setBatchNo] = useState(String(nextNumber)); const [name, setName] = useState(`PO Batch ${nextNumber}`); const [closeDate, setCloseDate] = useState(""); const [busy, setBusy] = useState(false); const [busyText, setBusyText] = useState("");
+  const [products, setProducts] = useState<ProductDraft[]>([emptyProductDraft()]);
+  function updateProduct(index: number, key: "code" | "name" | "kind" | "color" | "priceIdr" | "priceUsd" | "sizes", value: string) { setProducts((current) => current.map((item, i) => i === index ? { ...item, [key]: value } : item)); }
+  function selectPhoto(index: number, file: File | null) {
+    setProducts((current) => current.map((item, i) => {
+      if (i !== index) return item;
+      if (item.photoPreview) URL.revokeObjectURL(item.photoPreview);
+      return { ...item, photo: file, photoPreview: file ? URL.createObjectURL(file) : "" };
+    }));
+  }
+  function removeProduct(index: number) {
+    const target = products[index];
+    if (target?.photoPreview) URL.revokeObjectURL(target.photoPreview);
+    setProducts((current) => current.filter((_, i) => i !== index));
+  }
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    if (products.some((product) => !product.code.trim() || !product.name.trim() || !product.kind.trim() || !product.color.trim())) return flash("Code, nama, jenis, dan warna artikel wajib lengkap.");
+    setBusy(true);
+    try {
+      const prepared = [];
+      for (let index = 0; index < products.length; index += 1) {
+        const product = products[index];
+        setBusyText(product.photo ? `Upload foto ${index + 1}/${products.length}…` : `Menyiapkan artikel ${index + 1}/${products.length}…`);
+        const image = product.photo ? await uploadProductPhoto(product.photo, Number(batchNo), product.code) : {};
+        prepared.push({ code: product.code.trim(), name: product.name.trim(), kind: product.kind.trim(), color: product.color.trim(), priceIdr: Number(product.priceIdr), priceUsd: Number(product.priceUsd), sizes: product.sizes.split(",").map((size) => size.trim()).filter(Boolean), imageFileId: image.imageFileId || "", imageUrl: image.imageUrl || "" });
+      }
+      setBusyText("Membuat Form…");
+      const result = await cms("createBatch", { batchNo: Number(batchNo), name, closeDate, products: prepared });
+      const batch: Batch = result.batch || { id: `batch-${batchNo}`, number: Number(batchNo), name, status: "DRAFT", orders: 0, items: 0, formUrl: "", sheetUrl: "", color: "#eaff00", note: "Preview lokal — belum dibuat di Google Drive." };
+      products.forEach((product) => product.photoPreview && URL.revokeObjectURL(product.photoPreview));
+      setData({ ...data, batches: [...data.batches, batch] });
+      flash(result.message || "Batch berhasil dibuat.");
+      navigate("batches");
+    } catch (error) { flash(error instanceof Error ? error.message : "Generate batch gagal."); }
+    finally { setBusy(false); setBusyText(""); }
+  }
+  const photoCount = products.filter((product) => product.photo).length;
+  return <><PageTitle kicker="BATCH FACTORY" title="Generate Form PO baru." copy="Sistem menyalin Form Batch 4 tanpa mengubah aslinya, lalu menaruh respons batch baru sebagai tab baru di satu BQQT PO Master."/><form className="generator-layout" onSubmit={submit}><div className="generator-main"><section className="panel form-section"><div className="section-number">01</div><div className="section-content"><h2>Identitas batch</h2><p>Nama ini dipakai di Form dan daftar batch.</p><div className="form-grid"><Field label="Nomor batch"><input min="5" type="number" value={batchNo} onChange={(e) => setBatchNo(e.target.value)} required/></Field><Field label="Tanggal tutup"><input type="date" value={closeDate} onChange={(e) => setCloseDate(e.target.value)}/></Field><Field label="Nama batch" wide><input value={name} onChange={(e) => setName(e.target.value)} required/></Field></div></div></section><section className="panel form-section"><div className="section-number">02</div><div className="section-content"><div className="section-title-row"><div><h2>Artikel PO</h2><p>Foto dan identitas artikel otomatis masuk ke pilihan Google Form.</p></div><button type="button" className="button outline small" onClick={() => setProducts((current) => [...current, emptyProductDraft()])}><Icon name="plus"/>Artikel</button></div><datalist id="product-kind-options"><option value="Tee"/><option value="Longsleeve"/><option value="Hoodie"/><option value="Crewneck"/><option value="Jacket"/><option value="Hat"/><option value="Totebag"/></datalist><div className="product-stack">{products.map((product, index) => <div className="product-row" key={index}><span className="product-index">{String(index + 1).padStart(2,"0")}</span><div className="product-editor"><label className={`product-photo ${product.photoPreview ? "has-photo" : ""}`}><input type="file" accept="image/jpeg,image/png,image/webp,image/heic,image/heif" onChange={(event) => selectPhoto(index, event.target.files?.[0] || null)}/>{product.photoPreview ? <img src={product.photoPreview} alt={`Preview ${product.name || "artikel"}`}/> : <span><Icon name="plus"/><b>Upload foto</b><small>JPG, PNG, WebP</small></span>}</label><div className="form-grid product-fields"><Field label="Code"><input value={product.code} onChange={(e) => updateProduct(index,"code",e.target.value)} placeholder="Bqqt 028" required/></Field><Field label="Jenis"><input list="product-kind-options" value={product.kind} onChange={(e) => updateProduct(index,"kind",e.target.value)} placeholder="Tee / Hoodie" required/></Field><Field label="Nama / desain" wide><input value={product.name} onChange={(e) => updateProduct(index,"name",e.target.value)} placeholder="RAMPAGE" required/></Field><Field label="Warna"><input value={product.color} onChange={(e) => updateProduct(index,"color",e.target.value)} placeholder="Black" required/></Field><Field label="Size"><input value={product.sizes} onChange={(e) => updateProduct(index,"sizes",e.target.value)} placeholder="M, L, XL, XXL" required/></Field><Field label="Harga IDR"><input value={product.priceIdr} onChange={(e) => updateProduct(index,"priceIdr",e.target.value)} inputMode="numeric"/></Field><Field label="Harga USD"><input value={product.priceUsd} onChange={(e) => updateProduct(index,"priceUsd",e.target.value)} inputMode="decimal"/></Field></div></div>{products.length > 1 && <button type="button" className="icon-button danger" onClick={() => removeProduct(index)}><Icon name="close"/></button>}</div>)}</div></div></section></div><aside className="panel generate-summary"><span className="eyebrow">WILL BE CREATED</span><h2>Batch {batchNo || "—"}</h2><div className="create-list"><CreateItem icon="form" title="Google Form" text="Pilihan + foto artikel"/><CreateItem icon="sheet" title={`Tab FORM_B${batchNo || "X"}`} text="Di BQQT PO Master"/><CreateItem icon="layers" title="Produk & batch" text="Masuk dropdown CMS"/><CreateItem icon="money" title="Finance kosong" text="Siap dicatat per batch"/></div><div className="summary-count"><span>ARTIKEL / FOTO</span><b>{products.length} / {photoCount}</b></div><button className="button primary wide" disabled={busy}>{busy ? busyText || "Memproses…" : "Generate batch"}</button><small>Foto otomatis dikecilkan. Form dan file lama tidak diubah.</small></aside></form></>;
 }
 
 function CreateItem({ icon, title, text }: { icon: Parameters<typeof Icon>[0]["name"]; title: string; text: string }) { return <div><span><Icon name={icon}/></span><p><b>{title}</b><small>{text}</small></p><Icon name="check"/></div>; }

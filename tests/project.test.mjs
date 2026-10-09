@@ -13,11 +13,30 @@ test("Vercel environment contract is complete", () => {
 
 test("Apps Script exposes all CMS actions", () => {
   const code = read("google-apps-script/Code.gs");
-  for (const action of ["snapshot", "registerSources", "createBatch", "saveManualOrder", "updateOrder", "deleteOrder", "setShippingPaid", "saveFinance", "deleteFinance", "saveFinanceSettings", "previewFinanceImport", "importLegacyFinance", "setBatchStatus"]) {
+  for (const action of ["snapshot", "registerSources", "uploadProductImage", "createBatch", "saveManualOrder", "updateOrder", "deleteOrder", "setShippingPaid", "saveFinance", "deleteFinance", "saveFinanceSettings", "previewFinanceImport", "importLegacyFinance", "setBatchStatus"]) {
     assert.match(code, new RegExp(`case \\\"${action}\\\"`));
   }
   assert.match(code, /CMS_SHARED_SECRET/);
   assert.match(code, /setDestination\(FormApp\.DestinationType\.SPREADSHEET/);
+});
+
+test("Batch Factory captures product identity and places uploaded photos in Form choices", () => {
+  const page = read("app/page.tsx");
+  const route = read("app/api/product-images/route.ts");
+  const code = read("google-apps-script/Code.gs");
+  for (const label of ["Upload foto", "Code", "Jenis", "Nama / desain", "Warna"]) assert.match(page, new RegExp(label));
+  assert.match(page, /optimizedProductPhoto/);
+  assert.match(page, /\/api\/product-images/);
+  assert.match(route, /isAuthenticated/);
+  assert.match(route, /2_000_000/);
+  assert.match(route, /uploadProductImage/);
+  assert.match(code, /function uploadProductImage_/);
+  assert.match(code, /ANYONE_WITH_LINK/);
+  assert.match(code, /function attachProductImagesToForm_/);
+  assert.match(code, /forms\.googleapis\.com\/v1\/forms/);
+  assert.match(code, /sourceUri/);
+  assert.match(code, /choiceQuestion\.options/);
+  assert.match(code, /function productBaseLabel_/);
 });
 
 test("legacy workbooks stay read only", () => {
@@ -367,6 +386,9 @@ test("order and finance recap PDFs are authenticated and date-filtered", () => {
   assert.match(route, /label: "CODE"/);
   assert.match(route, /label: "ARTIKEL"/);
   assert.match(route, /label: "JENIS"/);
+  assert.match(route, /label: "WARNA"/);
+  assert.match(route, /const color = identitySegments\.length/);
+  assert.match(route, /parts\.code.*parts\.article.*parts\.kind.*parts\.color/);
   assert.match(route, /parts\.code !== "-"/);
   assert.doesNotMatch(route, /\$\{item\.article\} \| Size/);
   assert.match(route, /function recapForOrders/);

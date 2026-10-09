@@ -1,3 +1,26 @@
+# BQQT PO Control v2.13.1 — Batch Factory + Recap Lengkap
+
+## Perubahan v2.13.1
+
+- Satu paket dengan seluruh fitur Batch Factory foto artikel dari v2.13.0.
+- Recap PO dan Ready Stock sekarang memiliki kolom `CODE`, `ARTIKEL`, `JENIS`, `WARNA`, `M`, `L`, `XL`, `XXL`, `XXXL`, `OTHER`, dan `TOTAL`.
+- Nama/desain artikel dan warna dipisah otomatis dari format artikel buatan Batch Factory.
+- Artikel dengan code sama tetapi nama, jenis, atau warna berbeda tidak lagi tergabung dalam satu baris recap.
+- Harga tetap tidak ditampilkan pada tabel produksi.
+
+# BQQT PO Control v2.13.0 — Batch Factory Foto Artikel
+
+## Perubahan v2.13.0
+
+- Generate Batch sekarang menerima foto, code, jenis, nama/desain, warna, harga, dan size per artikel.
+- Foto dikompres di browser sebelum diunggah supaya lebih ringan dari iPhone.
+- Foto artikel disimpan di folder Google Drive per batch dan dipasang otomatis ke pilihan artikel Google Form.
+- Nama pilihan artikel dibentuk konsisten: `Code - Jenis - Nama/Desain - Warna`, sehingga recap berikutnya tetap rapi.
+- Upload foto memakai endpoint admin terautentikasi dengan validasi format dan batas ukuran.
+- Data, Form, response, dan batch lama tetap tidak diubah.
+
+> `Code.gs` v2.13.0 wajib ikut dipasang dan Web App Apps Script wajib di-deploy ulang. Pertanyaan Artikel di template Form sebaiknya bertipe **Multiple choice** atau **Checkboxes** agar foto terlihat pada setiap pilihan.
+
 # BQQT PO Control v2.12.12 — Recap Artikel Bersih
 
 ## Perubahan v2.12.12

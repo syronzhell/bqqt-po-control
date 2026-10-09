@@ -1,5 +1,5 @@
 /**
- * BQQT PO CONTROL v2.12.11 — active-batch Form article sync.
+ * BQQT PO CONTROL v2.13.1 — Batch Factory photos and complete recap identity.
  *
  * SAFETY CONTRACT
  * - V1 and Batch 4 are READ ONLY.
@@ -39,7 +39,7 @@ var TABLES = {
 };
 
 function doGet() {
-  return json_({ ok: true, service: "BQQT PO CONTROL v2.12.11", status: "ready", safety: "legacy-read-only" });
+  return json_({ ok: true, service: "BQQT PO CONTROL v2.13.1", status: "ready", safety: "legacy-read-only" });
 }
 
 function doPost(e) {
@@ -53,6 +53,7 @@ function doPost(e) {
       case "ordersArchive": result = ordersArchive_(); break;
       case "financeArchive": result = financeArchive_(); break;
       case "registerSources": result = registerSources_(payload); break;
+      case "uploadProductImage": result = uploadProductImage_(payload); break;
       case "createBatch": result = createBatch_(payload); break;
       case "saveManualOrder": result = saveManualOrder_(payload.order || {}); break;
       case "updateOrder": result = updateOrder_(payload.order || {}); break;
@@ -273,6 +274,12 @@ function createBatch_(payload) {
   updateChoiceQuestion_(form, ["article", "artikel"], labels, true);
   var sizes = uniqueSizes_(products);
   if (sizes.length) updateChoiceQuestion_(form, ["size", "ukuran"], sizes, false);
+  var photoResult = { requested: 0, attached: 0, warning: "" };
+  try {
+    photoResult = attachProductImagesToForm_(form.getId(), products);
+  } catch (photoError) {
+    photoResult.warning = photoError && photoError.message ? photoError.message : String(photoError);
+  }
 
   var before = sheetIdMap_(master);
   form.setDestination(FormApp.DestinationType.SPREADSHEET, master.getId());
@@ -287,7 +294,43 @@ function createBatch_(payload) {
   upsertRowById_(master.getSheetByName(TABLES.BATCHES.name), row[0], row);
   saveProducts_(master, batchNo, products);
   logActivity_(master, "BATCH", "Batch baru dibuat", name, batchNo, row[0], "CMS");
-  return { ok: true, message: "Draft Batch " + batchNo + " jadi sebagai Form baru. Foto dari template ikut tersalin; buka Edit Form untuk mengganti foto artikel sebelum Aktifkan.", batch: batchFromRow_(row) };
+  var message = "Draft Batch " + batchNo + " jadi. Code, jenis, warna, dan artikel sudah masuk ke Form.";
+  if (photoResult.requested && photoResult.attached === photoResult.requested) message += " " + photoResult.attached + " foto artikel terpasang otomatis.";
+  else if (photoResult.requested) message += " Form jadi, tetapi foto belum lengkap: " + (photoResult.warning || (photoResult.attached + "/" + photoResult.requested + " terpasang")) + ".";
+  return { ok: true, message: message, imageStatus: photoResult, batch: batchFromRow_(row) };
+}
+
+function uploadProductImage_(payload) {
+  var batchNo = Number(payload.batchNo);
+  var productCode = String(payload.productCode || "").trim().substring(0, 80);
+  var mimeType = String(payload.mimeType || "image/jpeg").toLowerCase();
+  var base64 = String(payload.base64 || "");
+  if (!batchNo || batchNo < 5 || !productCode || !base64) throw new Error("Foto, nomor batch, dan code artikel wajib diisi.");
+  if (["image/jpeg", "image/png", "image/webp"].indexOf(mimeType) < 0) throw new Error("Format foto harus JPG, PNG, atau WebP.");
+  if (base64.length > 3000000) throw new Error("Foto terlalu besar. Maksimal 2 MB setelah kompresi.");
+
+  var master = ensureMaster_();
+  var root = ensureWorkspaceFolder_(master);
+  var folder = ensureChildFolder_(root, "Batch " + batchNo + " — Foto Artikel");
+  var safeCode = productCode.replace(/[^a-zA-Z0-9._-]+/g, "-").replace(/^-+|-+$/g, "").substring(0, 70) || "artikel";
+  var extension = mimeType === "image/png" ? ".png" : (mimeType === "image/webp" ? ".webp" : ".jpg");
+  var fileName = safeCode + extension;
+  var previous = folder.getFilesByName(fileName);
+  while (previous.hasNext()) previous.next().setTrashed(true);
+  var file = folder.createFile(Utilities.newBlob(Utilities.base64Decode(base64), mimeType, fileName));
+  file.setDescription("Foto artikel " + productCode + " untuk Batch " + batchNo + ". Dibuat dari BQQT PO Control.");
+  try {
+    file.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);
+  } catch (shareError) {
+    file.setTrashed(true);
+    throw new Error("Google Drive menolak akses gambar publik. Izinkan berbagi 'Anyone with the link', lalu coba lagi.");
+  }
+  return {
+    ok: true,
+    imageFileId: file.getId(),
+    imageUrl: "https://drive.google.com/uc?export=download&id=" + encodeURIComponent(file.getId()),
+    viewUrl: file.getUrl()
+  };
 }
 
 function saveManualOrder_(order) {
@@ -1620,6 +1663,80 @@ function updateChoiceQuestion_(form, words, choices, required) {
   return false;
 }
 
+function attachProductImagesToForm_(formId, products) {
+  var requested = 0;
+  for (var p = 0; p < products.length; p++) if (String(products[p].imageUrl || "").trim()) requested++;
+  if (!requested) return { requested: 0, attached: 0, warning: "" };
+
+  Utilities.sleep(350);
+  var endpoint = "https://forms.googleapis.com/v1/forms/" + encodeURIComponent(formId);
+  var current = formsApiRequest_(endpoint, "get");
+  var items = current.items || [];
+  var targetIndex = -1;
+  var target = null;
+  for (var i = 0; i < items.length; i++) {
+    var title = normalizeHeader_(items[i].title);
+    if ((title.indexOf("article") >= 0 || title.indexOf("artikel") >= 0) && items[i].questionItem && items[i].questionItem.question && items[i].questionItem.question.choiceQuestion) {
+      targetIndex = i;
+      target = items[i];
+      break;
+    }
+  }
+  if (!target) throw new Error("Pertanyaan Article/Artikel tidak ditemukan untuk pemasangan foto");
+
+  var question = target.questionItem.question;
+  var choice = question.choiceQuestion;
+  if (String(choice.type || "").toUpperCase() === "DROP_DOWN") throw new Error("Pertanyaan Artikel pada template harus Multiple choice atau Checkboxes agar foto tampil");
+  var options = [];
+  var attached = 0;
+  for (var o = 0; o < products.length; o++) {
+    var option = { value: productLabel_(products[o]) };
+    var imageUrl = String(products[o].imageUrl || "").trim();
+    if (imageUrl) {
+      option.image = { sourceUri: imageUrl, altText: productBaseLabel_(products[o]).substring(0, 500) };
+      attached++;
+    }
+    options.push(option);
+  }
+  var updatedItem = {
+    itemId: target.itemId,
+    title: target.title,
+    questionItem: {
+      question: {
+        questionId: question.questionId,
+        required: Boolean(question.required),
+        choiceQuestion: { type: choice.type, options: options, shuffle: Boolean(choice.shuffle) }
+      }
+    }
+  };
+  formsApiRequest_(endpoint + ":batchUpdate", "post", {
+    requests: [{ updateItem: { item: updatedItem, location: { index: targetIndex }, updateMask: "questionItem.question.choiceQuestion.options" } }]
+  });
+  return { requested: requested, attached: attached, warning: "" };
+}
+
+function formsApiRequest_(url, method, payload) {
+  var options = {
+    method: String(method || "get").toLowerCase(),
+    headers: { Authorization: "Bearer " + ScriptApp.getOAuthToken() },
+    muteHttpExceptions: true
+  };
+  if (payload !== undefined) {
+    options.contentType = "application/json";
+    options.payload = JSON.stringify(payload);
+  }
+  var response = UrlFetchApp.fetch(url, options);
+  var status = response.getResponseCode();
+  var text = response.getContentText();
+  var body = {};
+  try { body = text ? JSON.parse(text) : {}; } catch (ignoreJson) {}
+  if (status < 200 || status >= 300) {
+    var detail = body && body.error && body.error.message ? body.error.message : (text || ("HTTP " + status));
+    throw new Error("Google Forms API: " + detail);
+  }
+  return body;
+}
+
 function readFormChoices_(form, words) {
   var items = form.getItems();
   for (var i = 0; i < items.length; i++) {
@@ -1639,8 +1756,19 @@ function readFormChoices_(form, words) {
   return [];
 }
 
+function productBaseLabel_(product) {
+  var code = String(product.code || "").trim();
+  if (/^\d+$/.test(code)) code = "Bqqt " + ("000" + code).slice(-3);
+  else if (/^bqqt\b/i.test(code)) code = code.replace(/^bqqt\b/i, "Bqqt");
+  var name = String(product.name || "").trim();
+  var kind = String(product.kind || "").trim();
+  var color = String(product.color || "").trim();
+  if (code || kind || color) return [code, kind, name, color].filter(function (part) { return Boolean(part); }).join(" - ");
+  return String(product.name || product.article || "").trim();
+}
+
 function productLabel_(product) {
-  var base = String(product.name || product.article || "").trim();
+  var base = productBaseLabel_(product);
   if (/\(Pre\s*-?\s*Order\)/i.test(base) || /Rp\.?\s*[\d.]+/.test(base)) return base;
   var price = [];
   if (Number(product.priceUsd)) price.push(Number(product.priceUsd) + "$");
@@ -1665,6 +1793,7 @@ function sheetIdMap_(book) { var out = {}; var sheets = book.getSheets(); for (v
 function findNewResponseSheet_(book, before) { var sheets = book.getSheets(); for (var i = 0; i < sheets.length; i++) if (!before[sheets[i].getSheetId()]) return sheets[i]; return null; }
 function uniqueSheetName_(book, desired, skipId) { var name = desired; var n = 2; while (book.getSheetByName(name) && book.getSheetByName(name).getSheetId() !== skipId) name = desired + "_" + n++; return name; }
 function ensureWorkspaceFolder_(master) { var file = DriveApp.getFileById(master.getId()); var parents = file.getParents(); return parents.hasNext() ? parents.next() : DriveApp.createFolder("BQQT PO CMS"); }
+function ensureChildFolder_(parent, name) { var folders = parent.getFoldersByName(name); return folders.hasNext() ? folders.next() : parent.createFolder(name); }
 function findResponseSheet_(book) { var sheets = book.getSheets(); for (var i = 0; i < sheets.length; i++) if (/form responses/i.test(sheets[i].getName())) return sheets[i]; return null; }
 function findBatch_(rows, number) { for (var i = 0; i < rows.length; i++) if (Number(rows[i].number) === Number(number)) return rows[i]; return null; }
 function countItems_(orders) { var total = 0; for (var i = 0; i < orders.length; i++) total += sumItemQty_(orders[i].items || []); return total; }

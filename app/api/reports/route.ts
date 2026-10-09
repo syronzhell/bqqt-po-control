@@ -126,7 +126,7 @@ async function writer(title: string, subtitle: string) {
   return { pdf, regular, bold, text, rule, section, ensure, get page() { return page; }, get y() { return y; }, set y(value: number) { y = value; } };
 }
 
-type ProductionRecap = { code: string; article: string; kind: string; M: number; L: number; XL: number; XXL: number; XXXL: number; OTHER: number; total: number };
+type ProductionRecap = { code: string; article: string; kind: string; color: string; M: number; L: number; XL: number; XXL: number; XXXL: number; OTHER: number; total: number };
 
 function orderBatchKey(order: Order) {
   return String(order.batchGroup || order.batch || "").trim();
@@ -177,14 +177,16 @@ function articleParts(value: string) {
     .filter(Boolean);
   const kindIndex = segments.findIndex((segment) => Boolean(canonicalArticleKind(segment)));
   const kind = kindIndex >= 0 ? canonicalArticleKind(segments[kindIndex]) : "-";
-  const article = segments.filter((_, index) => index !== kindIndex).join(" - ") || (code !== "-" ? "Artikel tanpa nama" : original);
-  return { code, article, kind };
+  const identitySegments = segments.filter((_, index) => index !== kindIndex);
+  const color = identitySegments.length >= 2 ? identitySegments.at(-1) || "-" : "-";
+  const articleSegments = color === "-" ? identitySegments : identitySegments.slice(0, -1);
+  const article = articleSegments.join(" - ") || (code !== "-" ? "Artikel tanpa nama" : original);
+  return { code, article, kind, color };
 }
 
 function articleIdentity(value: string) {
   const parts = articleParts(value);
-  if (parts.code !== "-") return parts.code.replace(" ", "-");
-  return `${parts.article} ${parts.kind}`
+  return `${parts.code} ${parts.article} ${parts.kind} ${parts.color}`
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, " ")
     .replace(/\s+/g, " ")
@@ -212,15 +214,16 @@ function recapForOrders(orders: Order[], stockType: "PO" | "READY_STOCK") {
 
 function drawProductionTable(out: Awaited<ReturnType<typeof writer>>, recap: ProductionRecap[], totalLabel = "TOTAL PRODUKSI") {
   const columns = [
-    { label: "CODE", key: "code", width: 56, align: "left" },
-    { label: "ARTIKEL", key: "article", width: 132, align: "left" },
-    { label: "JENIS", key: "kind", width: 75, align: "left" },
-    { label: "M", key: "M", width: 28, align: "center" },
-    { label: "L", key: "L", width: 28, align: "center" },
-    { label: "XL", key: "XL", width: 32, align: "center" },
-    { label: "XXL", key: "XXL", width: 35, align: "center" },
-    { label: "XXXL", key: "XXXL", width: 40, align: "center" },
-    { label: "OTHER", key: "OTHER", width: 43, align: "center" },
+    { label: "CODE", key: "code", width: 52, align: "left" },
+    { label: "ARTIKEL", key: "article", width: 112, align: "left" },
+    { label: "JENIS", key: "kind", width: 58, align: "left" },
+    { label: "WARNA", key: "color", width: 65, align: "left" },
+    { label: "M", key: "M", width: 24, align: "center" },
+    { label: "L", key: "L", width: 24, align: "center" },
+    { label: "XL", key: "XL", width: 27, align: "center" },
+    { label: "XXL", key: "XXL", width: 30, align: "center" },
+    { label: "XXXL", key: "XXXL", width: 33, align: "center" },
+    { label: "OTHER", key: "OTHER", width: 42, align: "center" },
     { label: "TOTAL", key: "total", width: 42, align: "center" },
   ] as const;
   const left = MARGIN;
@@ -242,7 +245,7 @@ function drawProductionTable(out: Awaited<ReturnType<typeof writer>>, recap: Pro
   const ensureRow = (height: number) => { if (out.ensure(height + 4)) drawHeader(); };
   drawHeader();
   recap.forEach((item, index) => {
-    const textColumns = columns.slice(0, 3);
+    const textColumns = columns.slice(0, 4);
     const textLines = textColumns.map((column) => wrap(String(item[column.key]), column.key === "code" ? out.bold : out.regular, 7.2, column.width - 12).slice(0, 3));
     const height = Math.max(24, Math.max(...textLines.map((lines) => lines.length)) * 10 + 10);
     ensureRow(height);
@@ -250,7 +253,7 @@ function drawProductionTable(out: Awaited<ReturnType<typeof writer>>, recap: Pro
     let x = left;
     for (const [columnIndex, column] of columns.entries()) {
       if (x > left) out.page.drawLine({ start: { x, y: out.y }, end: { x, y: out.y - height }, thickness: 0.4, color: border });
-      if (columnIndex < 3) {
+      if (columnIndex < 4) {
         const font = column.key === "code" ? out.bold : out.regular;
         textLines[columnIndex].forEach((line, lineIndex) => out.page.drawText(line, { x: x + 6, y: out.y - 15 - lineIndex * 10, size: 7.2, font, color: rgb(0.08, 0.08, 0.08) }));
       } else {
@@ -267,8 +270,8 @@ function drawProductionTable(out: Awaited<ReturnType<typeof writer>>, recap: Pro
   ensureRow(26);
   out.page.drawRectangle({ x: left, y: out.y - 26, width: tableWidth, height: 26, color: rgb(0.08, 0.08, 0.08) });
   out.page.drawText(totalLabel, { x: left + 7, y: out.y - 17, size: 7.5, font: out.bold, color: rgb(1, 1, 1) });
-  let x = left + columns.slice(0, 3).reduce((sum, column) => sum + column.width, 0);
-  for (const column of columns.slice(3)) {
+  let x = left + columns.slice(0, 4).reduce((sum, column) => sum + column.width, 0);
+  for (const column of columns.slice(4)) {
     const value = String(totals[column.key as keyof typeof totals]);
     const width = out.bold.widthOfTextAtSize(value, 7.5);
     out.page.drawText(value, { x: x + (column.width - width) / 2, y: out.y - 17, size: 7.5, font: out.bold, color: column.key === "total" ? rgb(0.91, 1, 0) : rgb(1, 1, 1) });
@@ -304,7 +307,7 @@ async function orderReport(allOrders: Order[], batch: string) {
     if (order.address) out.text(`Alamat: ${order.address}`, { size: 8, indent: 8 });
     order.items.forEach((item) => {
       const parts = articleParts(item.article);
-      const itemLabel = [parts.code !== "-" ? parts.code : "", parts.article, parts.kind !== "-" ? parts.kind : ""].filter(Boolean).join(" | ");
+      const itemLabel = [parts.code !== "-" ? parts.code : "", parts.article, parts.kind !== "-" ? parts.kind : "", parts.color !== "-" ? parts.color : ""].filter(Boolean).join(" | ");
       out.text(`- ${item.qty}x ${itemLabel} | Size ${item.size || "-"} | ${item.stockType === "READY_STOCK" ? "READY STOCK" : "PO"}`, { size: 8, indent: 8 });
     });
     if (order.shipmentNote) out.text(`Note shipment: ${order.shipmentNote}`, { size: 8, bold: true, indent: 8 });

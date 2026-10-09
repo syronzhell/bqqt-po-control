@@ -1,6 +1,6 @@
 {
   "name": "bqqt-po-cms",
-  "version": "2.12.12",
+  "version": "2.13.1",
   "private": true,
   "scripts": {
     "dev": "next dev",
