@@ -1,0 +1,20 @@
+.inv{background:#f4f4ef;color:#181818;width:min(620px,96vw);max-height:92dvh;overflow:auto;margin:auto;padding:22px;border-radius:16px;font:15px/1.45 Arial;overflow-wrap:anywhere;color-scheme:light}
+.inv fieldset{padding:0;border:0;min-width:0;margin:0}
+.inv header,.inv footer,.inv .receipt>div{display:flex;gap:10px;align-items:center;justify-content:space-between}
+.inv button,.inv select,.inv input:not([type=checkbox]){background:white;color:#141414;padding:11px;border:1px solid #bbb;border-radius:8px;min-width:0;font:inherit}
+.inv select,.inv input:not([type=checkbox]){width:100%;display:block}
+.inv label,.inv details{display:block;margin:14px 0}
+.inv button,.inv summary{cursor:pointer;font-weight:bold}
+.inv button:disabled{opacity:.5}
+.inv footer button:last-child{background:#171717;color:#eaff00}
+.invrow{display:grid;grid-template-columns:1fr 140px 76px;gap:6px;align-items:center;margin:10px 0}
+.inv .receipt{background:white;color:#111;padding:16px;margin:16px 0}
+.inv .receipt>div{border-top:1px solid #ddd;padding:10px 4px}
+.inv .receipt b{white-space:nowrap}
+.inv .receipt header{font-size:22px}
+.inv mark,.inv .total{background:#eaff00;color:black;font-weight:bold}
+.inv mark{font-size:12px;padding:6px}
+.inv [role=alert]{color:#a42006}
+.inv input[type=checkbox]{width:18px;height:18px;vertical-align:middle}
+@media(max-width:540px){.invrow{grid-template-columns:1fr 88px}.invrow b{grid-column:1/-1}.inv{padding:14px}.inv footer{flex-wrap:wrap}}
+.inv-actions{flex-wrap:wrap}

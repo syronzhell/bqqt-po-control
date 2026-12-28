@@ -603,7 +603,7 @@ td > span:not(.source-pill) { margin-top: 3px; color: #888; font-size: .68rem; }
 }
 
 @media (min-width: 821px) {
-  .transaction-edit-link { display: none; }
+  .transaction-edit-link:not(.invoice-trigger) { display: none; }
 }
 
 @media (max-width: 1180px) {
@@ -1236,4 +1236,124 @@ body:has(.modal-backdrop) { overflow: hidden; }
 
 @media (display-mode: standalone) and (max-width: 820px) {
   .page-wrap { padding-bottom: calc(108px + env(safe-area-inset-bottom)); }
+}
+
+.finance-ledger-panel .invoice-trigger {display:block;margin:8px 0 2px;padding:6px 10px;background:#eaff00;color:#111!important;border:0;border-radius:5px;font-size:12px;}
+/* BQQT Industrial Minimal */
+:root { --radius:4px; --acid:#eaff00 }
+:root[data-theme=dark]{--paper:#111210;--card:#181916;--line:#353630;--muted:#aaaDa3;--ink:#f4f4ec}
+.app-shell{font-family:Arial,Helvetica,sans-serif;font-variant-numeric:tabular-nums}
+.app-shell :is(.button,.panel,.icon-button,.batch-card,.finance-report-card,.shortcut-card,.report-card,.drawer,.status-pill,.source-pill,.filter-bar,.date-filter,.safe-edit-note,.shortcut-icon,.overview-shortcuts button,.mobile-menu-grid button,.active-panel,input,select,textarea,.invoice-trigger){border-radius:4px;box-shadow:none}
+:root[data-theme] .app-shell .button.primary{background:var(--acid);color:#111;border:1px solid #111;box-shadow:none;transform:none}
+.app-shell .button.primary:hover{filter:brightness(.92)}
+.app-shell .page-title h1{font-weight:900;text-transform:uppercase;letter-spacing:-.067em;line-height:1}
+.app-shell h2{letter-spacing:-.04em}
+.app-shell :is(.eyebrow,.kicker,.crumb,.metric-card>span,th){font-family:Consolas,monospace;letter-spacing:.08em;font-weight:500}
+.app-shell .metrics-grid{gap:0;border-block:1px solid var(--line);margin-block:22px}
+:root[data-theme] .app-shell .metrics-grid .metric-card{background:transparent;color:var(--ink);border:0;border-left:1px solid var(--line);border-radius:0;box-shadow:none;min-width:0;gap:14px;min-height:130px;padding:20px 16px}
+.app-shell .metric-card:after{display:none}
+:root[data-theme] .app-shell .metrics-grid .metric-card:first-child{border-left:0;padding-left:0}
+.app-shell .metrics-grid .metric-card :is(span,small){color:var(--muted);line-height:1.4}
+.app-shell .metrics-grid .metric-card strong{font-weight:600;letter-spacing:-.055em;white-space:normal;overflow-wrap:anywhere}
+:root[data-theme=dark] .app-shell .metrics-grid .metric-card:first-child strong{color:var(--acid)}
+.app-shell .panel{background:var(--paper);border-inline:none;box-shadow:none;border-radius:0}
+.app-shell .panel-head.padded{padding-inline:0}
+.app-shell table th{background:var(--soft);color:var(--muted)}
+.app-shell table td{font-variant-numeric:tabular-nums;border-color:var(--line)}
+.app-shell table tbody tr:hover{background:var(--soft)}
+:root[data-theme=dark] .app-shell .finance-ledger-panel .invoice-trigger{background:none;color:var(--acid)!important;padding:4px 0}
+.invoice-trigger:after{content:" ↗"}
+.app-shell .mobile-bottom-nav{border-radius:0;box-shadow:none;border-top:1px solid var(--line)}
+.app-shell .mobile-bottom-nav .bottom-create>span{border-radius:4px;box-shadow:none;transform:none}
+@media(min-width:821px){
+ .app-shell .sidebar{position:sticky;top:0;inset-inline:auto;height:68px;min-height:0;width:100%;display:flex;flex-direction:row;align-items:center;gap:2vw;padding:0 3vw;background:#111210;transform:none;border:0;border-bottom:1px solid #353630}
+ .app-shell .brand-row,.app-shell .sidebar-footer{display:flex;padding:0;border:0;min-height:0;align-items:center}
+ .app-shell .brand-row strong{font:bold 28px Arial;letter-spacing:-2px}
+ .app-shell .brand-mark,.app-shell .brand-row span,.app-shell .nav-caption,.app-shell .nav-list svg,.app-shell .connection-line span:not(.status-dot){display:none}
+ .app-shell .nav-list{flex-direction:row;align-items:center;gap:1.6vw;overflow-x:auto;padding:0;min-width:0}
+ .app-shell .nav-list button{height:67px;padding:0 1px;white-space:nowrap;border-radius:0;border-bottom:2px solid transparent;font-size:13px;font-weight:500}
+ :root[data-theme] .app-shell .nav-list button.active{color:#fff;background:transparent;border-bottom-color:var(--acid)}
+ .app-shell .logout-button{width:auto;padding:6px;border:0}
+ .app-shell .main-area{margin:0}
+ .app-shell .topbar{position:static;min-height:60px;padding:0 3vw;background:var(--paper);border-bottom:none}
+ .app-shell .page-wrap{max-width:1600px;margin:auto;padding:15px 3vw 64px}
+ .app-shell .page-title h1{font-size:clamp(44px,4.6vw,74px)}
+ .app-shell .finance-metrics .metric-card strong{font-size:clamp(21px,2.25vw,40px)}
+}
+@media(max-width:820px){
+ .app-shell .page-wrap{padding-inline:16px}
+ .app-shell .metrics-grid{grid-template-columns:repeat(2,minmax(0,1fr));margin-block:16px}
+ :root[data-theme] .app-shell .metrics-grid .metric-card{padding:14px 8px;min-height:102px;gap:7px;border-left:0;border-bottom:1px solid var(--line)}
+ :root[data-theme] .app-shell .metrics-grid .metric-card:nth-child(odd){padding-left:0}
+ :root[data-theme] .app-shell .finance-metrics .metric-card:nth-child(2n){padding-left:0}
+ .app-shell .metrics-grid .metric-card strong{font-size:clamp(19px,5.4vw,29px)}
+ .app-shell .finance-metrics .metric-card:is(:first-child,:last-child) strong{font-size:clamp(26px,7.4vw,38px)}
+ .app-shell .page-title h1{font-size:clamp(29px,8.8vw,46px)}
+}
+/* Compact finance workspace */
+.app-shell:has(.quickHead) .contextual-create,.app-shell .command-avatar,.app-shell .command-identity small,.app-shell .command-metrics small,.app-shell .shortcut-grid small,.app-shell .shortcut-head,.app-shell .compact-card-head .eyebrow{display:none}
+.app-shell .command-hero,.app-shell .shortcut-panel{background:transparent;color:var(--ink);padding:0;border:0;box-shadow:none}
+.app-shell .command-hero:after,.app-shell .command-hero:before{display:none}
+.app-shell .command-identity{display:flex;justify-content:space-between}
+.app-shell .command-identity h1{color:var(--ink);font-size:32px}
+.app-shell .command-metrics>div{background:none;border:none;border-radius:0;color:var(--ink);padding:10px 0}
+.app-shell .command-metrics b{color:var(--ink)}
+.app-shell .command-metrics span,.app-shell .command-identity p{color:var(--muted)}
+.app-shell .shortcut-grid{gap:6px}
+.app-shell .shortcut-grid>*{background:var(--soft);border-radius:4px;box-shadow:none;min-height:54px;padding:9px 2px}
+.app-shell .shortcut-grid .shortcut-icon{background:none;color:var(--ink);box-shadow:none;width:26px;height:26px}
+.app-shell .shortcut-grid .shortcut-icon svg{width:18px}
+.quickHead,.quickBar,.ledgerTabs,.quickEdit,.shortLedger article,.shortLedger article>div,.quickBar a{display:flex;align-items:center;gap:12px}
+.quickHead,.quickEdit,.shortLedger article{justify-content:space-between}
+.quickHead{margin:8px 0 16px}
+.quickHead h1{margin:0;font:bold clamp(26px,3vw,42px)/1 Arial;letter-spacing:-.055em}
+.quickBar{flex-wrap:wrap;gap:8px;font-size:13px}
+.quickBar details{position:relative}
+.quickBar select,.quickBar summary,.quickBar a,.shortLedger input{border:1px solid var(--line);padding:9px 12px;border-radius:4px;color:var(--ink);background:var(--paper);cursor:pointer}
+.quickBar summary,.fullLedger summary{cursor:pointer}
+.quickBar a{margin-left:auto;gap:6px}
+.quickBar .date-filter{position:absolute;top:105%;z-index:10;right:0;padding:12px;background:var(--card);box-shadow:0 6px 20px #0003;width:max-content}
+.app-shell .quickBar+.finance-metrics .metric-card small{display:none}
+:root[data-theme] .app-shell .quickBar+.finance-metrics .metric-card{min-height:0;gap:8px;padding-block:16px;grid-column:auto}
+.app-shell .quickBar+.finance-metrics{margin:16px 0}
+.app-shell .quickBar+.finance-metrics .metric-card strong{font-size:clamp(20px,2.1vw,32px)}
+.ledgerTabs{border-bottom:1px solid var(--line);gap:22px;margin-bottom:14px}
+.ledgerTabs button,.shortLedger button{border:0;background:none;color:var(--muted);font:inherit;cursor:pointer;padding:10px 0}
+.ledgerTabs button{font-size:14px;font-weight:bold;border-bottom:2px solid transparent}
+.ledgerTabs button[aria-pressed=true]{color:var(--ink);border-color:var(--ink)}
+:root[data-theme=dark] .ledgerTabs button[aria-pressed=true]{border-color:var(--acid)}
+.ledgerTabs em{color:#d47929;font-style:normal}
+.shortLedger input{width:min(100%,420px);cursor:text;font-size:14px;margin-bottom:6px}
+.shortLedger article{border-bottom:1px solid var(--line);padding:6px 0;gap:24px}
+.shortLedger article:hover{background:var(--soft)}
+.shortLedger .quickEdit{flex:1;min-width:0;text-align:left;color:var(--ink);font-size:15px}
+.quickEdit span{min-width:0;overflow-wrap:anywhere}
+.quickEdit span:last-child{text-align:right;flex-shrink:0;max-width:52%;font-variant-numeric:tabular-nums}
+.quickEdit small{display:block;margin-top:5px;color:var(--muted);font-size:12px}
+.shortLedger article>div{width:180px;justify-content:flex-end}
+.shortLedger article>div button{font-size:13px;color:var(--ink);font-weight:bold}
+:root[data-theme=dark] .shortLedger article>div button:not([aria-label]){color:var(--acid)}
+.shortLedger article~.noMatch{display:none}
+.fullLedger{margin-top:20px}
+@media(max-width:820px){
+ .shortLedger article{display:block;padding:5px 0}
+ .shortLedger article>div{width:100%;gap:20px}
+ .shortLedger article>div button{padding:5px 0;min-height:32px}
+ .shortLedger .quickEdit{width:100%;padding-bottom:3px;font-size:14px}
+ .quickEdit small{font-size:11px}
+ .quickBar .date-filter{position:static;width:100%;display:grid}
+ .quickBar details[open]{width:100%;order:3}
+ .quickBar details:not([open]) .date-filter{display:none}
+ .app-shell .quickBar+.finance-metrics .metric-card strong{font-size:clamp(16px,4.9vw,23px)}
+ :root[data-theme] .app-shell .quickBar+.finance-metrics .metric-card{padding:12px 4px 12px 0}
+ .quickHead .button{font-size:13px;padding:9px}
+}
+
+.quickBar details:not([open]) .date-filter{display:none}
+@media(min-width:821px){
+ .app-shell:has(.quickHead) .topbar{min-height:0;position:absolute;right:3vw;top:91px;z-index:15}
+ .app-shell:has(.quickHead) .topbar-left{display:none}
+ .quickHead{justify-content:flex-start;gap:22px}
+ .quickBar details[open]{width:100%;order:3}
+ .quickBar details[open] .date-filter{position:static;box-shadow:none;padding:6px 0;background:none}
 }
