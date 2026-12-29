@@ -53,7 +53,17 @@ export function ReadyStock({cloud=false,demo=false,create,openCreate,closeCreate
  async function requestStock(payload?:Record<string,unknown>){
   const res=await fetch("/api/cms",{method:"POST",cache:"no-store",headers:{"Content-Type":"application/json"},
    body:JSON.stringify({action:payload?"stockWrite":"stockRead",payload:payload??{}})});
-  const result=await res.json();
+  if(res.status===401)throw Error("RS01 · Sesi berakhir. Login ulang.");
+  const result=await res.json().catch(()=>null);
+  if(!result)throw Error("RS02 · Server tidak mengirim data stok. HTTP "+res.status);
+  const detail=String(result.detail||result.message||"");
+  if(/Action tidak dikenal: stock(Read|Write)/i.test(detail))throw Error("RS03 · Apps Script yang dihubungi belum mengenal Ready Stock. Cek versi deployment dan URL Preview.");
+  if(/readyStock_ is not defined/i.test(detail))throw Error("RS04 · Fungsi readyStock_ belum tersedia pada versi Apps Script yang aktif.");
+  if(/Akses ditolak|CMS_SHARED_SECRET/i.test(detail))throw Error("RS05 · Periksa kecocokan secret di Vercel dan Apps Script.");
+  if(/Master belum terhubung|openById|permission|authorization/i.test(detail))throw Error("RS06 · Cek akses Apps Script ke spreadsheet Master dan CMS_MASTER_ID.");
+  if(/timeout|timed out|lock|terlalu lama/i.test(detail))throw Error("RS07 · Server sibuk. Tunggu sebentar lalu muat ulang stok.");
+  if(result.demo)throw Error("RS08 · Koneksi Apps Script belum disetel di environment ini.");
+  if(!res.ok)throw Error("RS09 · Apps Script gagal merespons. HTTP "+res.status+". Periksa eksekusi doPost.");
   if(result.stockError)throw Error(result.stockError);
   if(!res.ok||result.demo||!Number.isSafeInteger(result.version)||!Array.isArray(result.items)||!Array.isArray(result.log))
    throw Error("Ready Stock belum terhubung. Periksa deployment Apps Script.");
@@ -64,7 +74,7 @@ export function ReadyStock({cloud=false,demo=false,create,openCreate,closeCreate
   if(pending.current)return;
   pending.current=true;setLoading(true);setProblem("");setError("");
   try{await requestStock()}
-  catch{setProblem("Stok tidak dapat dibaca. Cek koneksi dan versi Apps Script.")}
+  catch(e){setProblem(e instanceof Error&&!(e instanceof TypeError)?e.message:"RS10 · Koneksi ke dashboard gagal. Muat ulang stok.")}
   finally{pending.current=false;setLoading(false)}
  }
  async function storeCloud(items:Item[],old:string|null,entry:string,importing=false){
