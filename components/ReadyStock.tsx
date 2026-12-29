@@ -2,7 +2,7 @@
 import {useState,useEffect,useRef,FormEvent} from "react";
 import "./stock.css";
 
-const key="bqqt:demo:ready-stock:v1";
+
 const sizes=["S","M","L","XL","XXL","XXXL","4XL","5XL"];
 const types=["T-Shirt","Hoodie","Crewneck","Long Sleeve"];
 const ops=["Restock","Pesan / tahan","Lepas pesanan","Jual dari pesanan","Jual langsung","Koreksi keluar"];
@@ -29,8 +29,9 @@ function seed():Stock{
  items[0].held[3]=1;
  return {items,log:[]};
 }
-export function ReadyStock({create,openCreate,closeCreate}:{create:boolean,openCreate:()=>void,closeCreate:()=>void}){
- const [db,setDb]=useState<Stock>(seed);
+export function ReadyStock({demo=false,create,openCreate,closeCreate}:{demo?:boolean,create:boolean,openCreate:()=>void,closeCreate:()=>void}){
+ const key=demo?"bqqt:demo:ready-stock:v1":"bqqt:browser:ready-stock:v1";
+ const [db,setDb]=useState<Stock>(()=>demo?seed():{items:[],log:[]});
  const raw=useRef<string|null>(null);
  const [problem,setProblem]=useState("");
  const [error,setError]=useState("");
@@ -110,7 +111,7 @@ export function ReadyStock({create,openCreate,closeCreate}:{create:boolean,openC
  const value=current?prices(current):null;
  return <section className="rs">
   <header><h1>Ready Stock</h1><button onClick={()=>showLog(true)}>Riwayat</button><button className="rs-save" onClick={openCreate}>+ Produk</button></header>
-  <small>Demo lokal · Semua batch · Tersimpan di browser ini</small>
+  <small>{demo?"Demo lokal":"Stok lokal"} · Hanya di browser ini · Tidak tersinkron ke Google Sheets</small>
   <div className="rs-stats">{["Tersedia","Dipesan","Stok fisik"].map((label,i)=><div key={label}><small>{label}</small><strong>{[physical-held,held,physical][i]}</strong> pcs</div>)}</div>
   <div className="rs-tools">{["Semua","Menipis","Habis","Dipesan"].map((s,i)=><button key={s} aria-pressed={status===i} onClick={()=>filter(i)}>{s}</button>)}
    <select aria-label="Filter ukuran" value={size} onChange={e=>fit(+e.target.value)}><option value="-1">Semua size</option>{sizes.map((s,i)=><option key={s} value={i}>{s}</option>)}</select>
@@ -122,7 +123,7 @@ export function ReadyStock({create,openCreate,closeCreate}:{create:boolean,openC
    {free(r).map((n,i)=><span key={i} className={i===size?"rs-selected":""}><small>{sizes[i]}</small><b className={!n?"rs-zero":n<=2?"rs-low":""}>{n||"–"}</b></span>)}
    <strong>{sum(free(r))} ›</strong>
   </button>)}
-  {!rows.length&&<p>Tidak ada hasil.</p>}
+  {!rows.length&&<p>{db.items.length?"Tidak ada hasil.":"Belum ada stok. Klik + Produk untuk mulai."}</p>}
   <p>Stok tersedia per ukuran · Menipis 1–2 pcs · Penjualan hanya mengurangi stok, tanpa membuat order atau transaksi.</p>
   <dialog ref={dialog} onCancel={close} aria-label="Ready Stock">
    <header><h2>{create?"Tambah produk":editing?"Edit produk":history?"Riwayat stok":current?.name+" · "+current?.color}</h2><button onClick={close} aria-label="Tutup">×</button></header>

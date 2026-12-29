@@ -41,7 +41,7 @@ type FinanceReport = {
   paypalAuditCount: number;
 };
 
-const stockDemo = process.env.NEXT_PUBLIC_BQQT_UI_DEMO === "1";
+
 const nav: { id: View; label: string; icon: Parameters<typeof Icon>[0]["name"] }[] = [
   { id: "overview", label: "Overview", icon: "grid" },
   { id: "batches", label: "Batch PO", icon: "layers" },
@@ -458,7 +458,7 @@ export default function Home() {
         <nav className="nav-list">
           <span className="nav-caption">WORKSPACE</span>
           {nav.map((item) => <button key={item.id} className={view === item.id ? "active" : ""} onClick={() => setView(item.id)}><Icon name={item.icon} /><span>{item.label}</span></button>)}
-          {stockDemo && <button className={view==="stock"?"active":""} onClick={()=>setView("stock")}><Icon name="layers"/><span>Ready Stock</span></button>}
+          <button className={view==="stock"?"active":""} onClick={()=>setView("stock")}><Icon name="layers"/><span>Ready Stock</span></button>
           <span className="nav-caption nav-gap">SYSTEM</span>
           <button className={view === "activity" ? "active" : ""} onClick={() => setView("activity")}><Icon name="activity" /><span>Aktivitas</span></button>
           <button className={view === "settings" ? "active" : ""} onClick={() => openSettings("overview")}><Icon name="settings" /><span>Pengaturan</span></button>
@@ -494,7 +494,7 @@ export default function Home() {
             {view === "batches" && <Batches data={snapshot} setData={setSnapshot} flash={flash} />}
             {view === "orders" && <Orders data={snapshot} setData={setSnapshot} flash={flash} archiveLoading={ordersArchiveLoading} archiveError={ordersArchiveError} retryArchive={loadOrdersArchive} createToken={pendingCreate?.type === "order" ? pendingCreate.token : 0} onCreateHandled={() => setPendingCreate(null)} />}
             {view === "finance" && (financeArchiveLoaded ? <Finance data={snapshot} setData={setSnapshot} flash={flash} createToken={pendingCreate?.type === "finance" ? pendingCreate.token : 0} onCreateHandled={() => setPendingCreate(null)} /> : <DeferredPage title="Memuat keuangan…" error={financeArchiveError} loading={financeArchiveLoading} retry={loadFinanceArchive}/>)}
-            {stockDemo && view==="stock" && <ReadyStock create={stockCreate} openCreate={()=>setStockCreate(true)} closeCreate={()=>setStockCreate(false)}/>}
+            {view==="stock" && <ReadyStock key={snapshot.mode} demo={snapshot.mode==="demo" && process.env.NEXT_PUBLIC_BQQT_UI_DEMO==="1"} create={stockCreate} openCreate={()=>setStockCreate(true)} closeCreate={()=>setStockCreate(false)}/>}
             {view === "activity" && <ActivityLog data={snapshot} />}
             {view === "menu" && <MobileMenu data={snapshot} theme={theme} syncing={busy} flash={flash} onNavigate={setView} onSettings={() => openSettings("menu")} onSync={() => refresh(true)} onToggleTheme={toggleTheme} onLogout={logout}/>} 
           </>}
@@ -528,7 +528,7 @@ function MobileMenu({ data, theme, syncing, flash, onNavigate, onSettings, onSyn
     <div className="mobile-menu-status"><span className={`status-dot ${data.mode === "live" ? "live" : "demo"}`}/><div><b>{data.mode === "live" ? "Master connected" : "Demo mode"}</b><small>{data.mode === "live" ? "Data operasional terhubung" : "Belum terhubung ke Master"}</small></div></div>
     <div className="mobile-menu-grid">
       <button onClick={() => onNavigate("batches")}><span className="shortcut-icon violet"><Icon name="layers"/></span><b>Batch PO</b><small>Semua batch</small></button>
-      {stockDemo && <button onClick={()=>onNavigate("stock")}><span className="shortcut-icon blue"><Icon name="layers"/></span><b>Ready Stock</b><small>Stok lokal</small></button>}
+      <button onClick={()=>onNavigate("stock")}><span className="shortcut-icon blue"><Icon name="layers"/></span><b>Ready Stock</b><small>Stok lokal</small></button>
       <button onClick={() => onNavigate("activity")}><span className="shortcut-icon blue"><Icon name="activity"/></span><b>Aktivitas</b><small>Log sistem</small></button>
       <button onClick={onSettings}><span className="shortcut-icon orange"><Icon name="settings"/></span><b>Pengaturan</b><small>Koneksi Google</small></button>
       <button onClick={onSync} disabled={syncing}><span className="shortcut-icon mint"><Icon name="sync"/></span><b>{syncing ? "Syncing…" : "Sinkronkan"}</b><small>Ambil data baru</small></button>
