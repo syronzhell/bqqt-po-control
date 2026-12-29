@@ -29,7 +29,7 @@ function seed():Stock{
  items[0].held[3]=1;
  return {items,log:[]};
 }
-export function ReadyStock({demo=false,create,openCreate,closeCreate}:{demo?:boolean,create:boolean,openCreate:()=>void,closeCreate:()=>void}){
+export function ReadyStock({cloud=false,demo=false,create,openCreate,closeCreate}:{cloud?:boolean,demo?:boolean,create:boolean,openCreate:()=>void,closeCreate:()=>void}){
  const key=demo?"bqqt:demo:ready-stock:v1":"bqqt:browser:ready-stock:v1";
  const [db,setDb]=useState<Stock>(()=>demo?seed():{items:[],log:[]});
  const raw=useRef<string|null>(null);
@@ -44,8 +44,54 @@ export function ReadyStock({demo=false,create,openCreate,closeCreate}:{demo?:boo
  const dialog=useRef<HTMLDialogElement>(null);
  const current=db.items.find(r=>r.code===sku);
  const [editing,edit]=useState(false);
- const open=create||history||!!current;
+ const [loading,setLoading]=useState(cloud);
+ const [writing,setWriting]=useState(false);
+ const [legacy,setLegacy]=useState<Item[]>([]);
+ const version=useRef(-1);
+ const pending=useRef(false);
+ const open=!loading&&!problem&&(create||history||!!current);
+ async function requestStock(payload?:Record<string,unknown>){
+  const res=await fetch("/api/cms",{method:"POST",cache:"no-store",headers:{"Content-Type":"application/json"},
+   body:JSON.stringify({action:payload?"stockWrite":"stockRead",payload:payload??{}})});
+  const result=await res.json();
+  if(result.stockError)throw Error(result.stockError);
+  if(!res.ok||result.demo||!Number.isSafeInteger(result.version)||!Array.isArray(result.items)||!Array.isArray(result.log))
+   throw Error("Ready Stock belum terhubung. Periksa deployment Apps Script.");
+  version.current=result.version;
+  setDb({items:result.items,log:result.log});
+ }
+ async function reloadStock(){
+  if(pending.current)return;
+  pending.current=true;setLoading(true);setProblem("");setError("");
+  try{await requestStock()}
+  catch{setProblem("Stok tidak dapat dibaca. Cek koneksi dan versi Apps Script.")}
+  finally{pending.current=false;setLoading(false)}
+ }
+ async function storeCloud(items:Item[],old:string|null,entry:string,importing=false){
+  if(pending.current)return false;
+  pending.current=true;setWriting(true);
+  try{
+   await requestStock({version:version.current,items,old,entry,importing});
+   return true;
+  }catch(e){
+   close();setProblem((e instanceof Error?e.message:"Koneksi terputus.")+" Cek stok terbaru sebelum mencoba lagi.");
+   return false;
+  }finally{pending.current=false;setWriting(false)}
+ }
+ async function importLocal(){
+  if(window.confirm("Salin "+legacy.length+" produk dari browser ini ke Master? Pastikan ini stok asli. Riwayat lama tetap di browser.")){
+   await storeCloud(legacy.map(r=>({...r,...prices(r)})),null,"Impor lokal",true);
+  }
+ }
  useEffect(()=>{
+  if(cloud){
+   try{
+    const data=JSON.parse(window.localStorage.getItem(key)||"null");
+    if(Array.isArray(data?.items))setLegacy(data.items);
+   }catch{/* Cloud reads do not depend on local storage. */}
+   void reloadStock();
+   return;
+  }
   try{
    raw.current=window.localStorage.getItem(key);
    if(raw.current!==null){
@@ -57,7 +103,7 @@ export function ReadyStock({demo=false,create,openCreate,closeCreate}:{demo?:boo
  },[]);
  useEffect(()=>{if(open)dialog.current?.showModal();else dialog.current?.close()},[open]);
  function close(){edit(false);select("");pick(-1);showLog(false);closeCreate();setError("")}
- function save(e:FormEvent<HTMLFormElement>){
+ async function save(e:FormEvent<HTMLFormElement>){
   e.preventDefault();
   const fields=new FormData(e.currentTarget);
   const field=(k:string)=>String(fields.get(k)??"").trim();
@@ -91,6 +137,10 @@ export function ReadyStock({demo=false,create,openCreate,closeCreate}:{demo?:boo
    r.held[slot]+=[0,1,-1,-1,0,0][k]*n;
    entry=[sku,r.name,sizes[slot],ops[k],n+" pcs"].join(" · ");
   }
+  if(cloud){
+   const changed=create?items[0]:items[db.items.findIndex(r=>r.code===sku)];
+   if(!(await storeCloud([changed],create?null:sku,entry)))return;
+  }else{
   const next={items,log:[new Date().toLocaleString("id-ID")+" · "+entry,...db.log]};
   try{
    if(window.localStorage.getItem(key)!==raw.current)return setError("Stok berubah di tab lain. Buka ulang menu Ready Stock.");
@@ -98,10 +148,13 @@ export function ReadyStock({demo=false,create,openCreate,closeCreate}:{demo?:boo
    window.localStorage.setItem(key,value);
    raw.current=value;
   }catch{return setError("Gagal menyimpan di browser. Stok belum berubah.")}
-  setDb(next);setError("");pick(-1);
+  setDb(next);
+  }
+  setError("");pick(-1);
   if(create||editing){search("");filter(0);fit(-1);close()}
  }
- if(problem)return <p role="alert">{problem}</p>;
+ if(loading)return <p role="status">Memuat Ready Stock…</p>;
+ if(problem)return <section className="rs"><p role="alert">{problem}</p>{cloud&&<button onClick={reloadStock}>Muat ulang stok</button>}</section>;
  const rows=db.items.filter(r=>{
   const amount=(a:number[])=>size<0?sum(a):a[size];
   const n=amount(free(r));
@@ -110,8 +163,10 @@ export function ReadyStock({demo=false,create,openCreate,closeCreate}:{demo?:boo
  const physical=sum(db.items.map(r=>sum(r.qty))),held=sum(db.items.map(r=>sum(r.held)));
  const value=current?prices(current):null;
  return <section className="rs">
-  <header><h1>Ready Stock</h1><button onClick={()=>showLog(true)}>Riwayat</button><button className="rs-save" onClick={openCreate}>+ Produk</button></header>
-  <small>{demo?"Demo lokal":"Stok lokal"} · Hanya di browser ini · Tidak tersinkron ke Google Sheets</small>
+  <header><h1>Ready Stock</h1>{cloud&&<button disabled={writing} onClick={reloadStock}>Muat ulang stok</button>}<button onClick={()=>showLog(true)}>Riwayat</button><button disabled={writing} className="rs-save" onClick={openCreate}>+ Produk</button></header>
+  {cloud?<small>Google Sheets · READY_STOCK · Semua batch · Muat ulang untuk melihat perubahan perangkat lain.</small>:<small>{demo?"Demo lokal":"Stok lokal"} · Hanya di browser ini · Tidak tersinkron ke Google Sheets</small>}
+  {cloud&&!db.items.length&&legacy.length>0&&<button disabled={writing} onClick={importLocal}>Impor {legacy.length} produk lokal</button>}
+  {writing&&<p role="status">Menyimpan ke Google Sheets…</p>}
   <div className="rs-stats">{["Tersedia","Dipesan","Stok fisik"].map((label,i)=><div key={label}><small>{label}</small><strong>{[physical-held,held,physical][i]}</strong> pcs</div>)}</div>
   <div className="rs-tools">{["Semua","Menipis","Habis","Dipesan"].map((s,i)=><button key={s} aria-pressed={status===i} onClick={()=>filter(i)}>{s}</button>)}
    <select aria-label="Filter ukuran" value={size} onChange={e=>fit(+e.target.value)}><option value="-1">Semua size</option>{sizes.map((s,i)=><option key={s} value={i}>{s}</option>)}</select>
@@ -125,10 +180,10 @@ export function ReadyStock({demo=false,create,openCreate,closeCreate}:{demo?:boo
   </button>)}
   {!rows.length&&<p>{db.items.length?"Tidak ada hasil.":"Belum ada stok. Klik + Produk untuk mulai."}</p>}
   <p>Stok tersedia per ukuran · Menipis 1–2 pcs · Penjualan hanya mengurangi stok, tanpa membuat order atau transaksi.</p>
-  <dialog ref={dialog} onCancel={close} aria-label="Ready Stock">
-   <header><h2>{create?"Tambah produk":editing?"Edit produk":history?"Riwayat stok":current?.name+" · "+current?.color}</h2><button onClick={close} aria-label="Tutup">×</button></header>
+  <dialog ref={dialog} onCancel={e=>{if(writing)e.preventDefault();else close()}} aria-label="Ready Stock">
+   <header><h2>{create?"Tambah produk":editing?"Edit produk":history?"Riwayat stok":current?.name+" · "+current?.color}</h2><button disabled={writing} onClick={close} aria-label="Tutup">×</button></header>
    {history&&(!db.log.length?<p>Belum ada perubahan.</p>:db.log.map((s,i)=><p key={i}>{s}</p>))}
-   {(create||editing)&&<form onSubmit={save}>
+   {(create||editing)&&<form inert={writing} onSubmit={save}>
     <label>Kode / SKU<input name="code" defaultValue={current?.code} required maxLength={24}/></label><label>Nama artikel<input name="name" defaultValue={current?.name} required maxLength={45}/></label>
     <label>Warna<input name="color" defaultValue={current?.color} required maxLength={32}/></label><label>Jenis<input name="kind" required maxLength={48} list="stock-kinds" defaultValue={current?.kind??"T-Shirt"} placeholder="Pilih atau ketik jenis baru"/><datalist id="stock-kinds">{Array.from(new Set([...types,...db.items.map(r=>r.kind)])).map(t=><option key={t} value={t}/>)}</datalist></label>
     <small>Pilih atau ketik jenis baru. Harga per pcs opsional.</small>
@@ -137,16 +192,16 @@ export function ReadyStock({demo=false,create,openCreate,closeCreate}:{demo?:boo
      <label>Harga USD<input type="number" min="0" step="0.01" name="usd" defaultValue={value?.usd??""} placeholder="17.00"/></label>
     </div>
     {create&&<div className="rs-grid">{sizes.map(s=><label key={s}>{s}<input type="number" min="0" max="9999" name={s} placeholder="0"/></label>)}</div>}
-    <button className="rs-save">{editing?"Simpan produk":"Tambah produk"}</button></form>}
+    <button disabled={writing} className="rs-save">{writing?"Menyimpan…":editing?"Simpan produk":"Tambah produk"}</button></form>}
    {current&&!editing&&<>
     <p>{sku} / {current.kind} · {display(current)}</p>
-    <button type="button" onClick={()=>{edit(true);setError("")}}>Edit produk</button>
-    <div className="rs-grid">{free(current).map((n,i)=><button key={i} aria-pressed={slot===i} onClick={()=>{pick(i);setError("")}}>{sizes[i]}<small>{n} pcs</small></button>)}</div>
-    {slot<0?<p>Pilih ukuran untuk kelola stok.</p>:<form key={slot} onSubmit={save}>
+    <button disabled={writing} type="button" onClick={()=>{edit(true);setError("")}}>Edit produk</button>
+    <div className="rs-grid">{free(current).map((n,i)=><button disabled={writing} key={i} aria-pressed={slot===i} onClick={()=>{pick(i);setError("")}}>{sizes[i]}<small>{n} pcs</small></button>)}</div>
+    {slot<0?<p>Pilih ukuran untuk kelola stok.</p>:<form inert={writing} key={slot} onSubmit={save}>
      <p>{sizes[slot]} · {free(current)[slot]} tersedia · {current.held[slot]} dipesan</p>
      <label>Aksi<select name="op">{ops.map((o,i)=><option key={o} value={i}>{o}</option>)}</select></label>
      <label>Jumlah<input type="number" required min="1" max="9999" name="count" defaultValue={1}/></label>
-     <button className="rs-save">Simpan perubahan</button>
+     <button disabled={writing} className="rs-save">{writing?"Menyimpan…":"Simpan perubahan"}</button>
     </form>}
    </>}
    {error&&<p role="alert">{error}</p>}
