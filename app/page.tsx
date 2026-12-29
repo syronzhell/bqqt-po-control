@@ -1,4 +1,7 @@
 "use client";
+import "./nothing.css";
+import { ReadyStock } from "@/components/ReadyStock";
+import { Insights } from "@/components/Insights";
 import { Invoice } from "@/components/Invoice";
 import { eligible } from "@/lib/invoice";
 
@@ -38,6 +41,7 @@ type FinanceReport = {
   paypalAuditCount: number;
 };
 
+const stockDemo = process.env.NEXT_PUBLIC_BQQT_UI_DEMO === "1";
 const nav: { id: View; label: string; icon: Parameters<typeof Icon>[0]["name"] }[] = [
   { id: "overview", label: "Overview", icon: "grid" },
   { id: "batches", label: "Batch PO", icon: "layers" },
@@ -236,6 +240,24 @@ export default function Home() {
   const [financeArchiveLoaded, setFinanceArchiveLoaded] = useState(false);
   const [financeArchiveLoading, setFinanceArchiveLoading] = useState(false);
   const [financeArchiveError, setFinanceArchiveError] = useState("");
+  const [stockCreate,setStockCreate]=useState(false);
+  useEffect(()=>{if(view!=="stock")setStockCreate(false)},[view]);
+  const [insights, setInsights] = useState(false);
+  const [nothing, setNothing] = useState(false);
+  const [showAppearance, setShowAppearance] = useState(false);
+  const [covered, setCovered] = useState(false);
+  const [dense, setDense] = useState(false);
+  useEffect(() => {
+    try {
+      const choice = localStorage.getItem("bqqt-interface");
+      setNothing(choice === "nothing" || (!choice && process.env.NEXT_PUBLIC_BQQT_UI_DEMO === "1"));
+      setDense(localStorage.getItem("bqqt-dense") === "1");
+    } catch { /* Storage is optional. */ }
+  }, []);
+  function chooseUI(next: boolean) {
+    setNothing(next);
+    try { localStorage.setItem("bqqt-interface", next ? "nothing" : "classic"); } catch {}
+  }
   const [theme, setTheme] = useState<"light" | "dark">("light");
   const [quickCreateOpen, setQuickCreateOpen] = useState(false);
   const [pendingCreate, setPendingCreate] = useState<{ type: "order" | "finance"; token: number } | null>(null);
@@ -391,13 +413,14 @@ export default function Home() {
   }
 
   function primaryAction() {
+    if(view==="stock")return setStockCreate(true);
     if (view === "orders") return runCreate("order");
     if (view === "finance") return runCreate("finance");
     if (view === "batches") return runCreate("batch");
     setQuickCreateOpen(true);
   }
 
-  const primaryLabel = view === "orders" ? "Order" : view === "finance" ? "Transaksi" : view === "batches" ? "Batch" : "Tambah";
+  const primaryLabel = view==="stock" ? "Produk" : view === "orders" ? "Order" : view === "finance" ? "Transaksi" : view === "batches" ? "Batch" : "Tambah";
 
   function openSettings(returnView: View) {
     setSettingsReturnView(returnView);
@@ -407,8 +430,26 @@ export default function Home() {
   if (!authChecked) return <Splash />;
   if (!authenticated) return <Login onSuccess={() => setAuthenticated(true)} />;
 
+  const interfacePicker = (
+    <section className="interface-picker" aria-label="Tampilan dashboard">
+          <b>Tampilan</b>
+          <div role="group" aria-label="Pilih antarmuka">
+            <button type="button" aria-pressed={!nothing} onClick={()=>chooseUI(false)}>Classic</button>
+            <button type="button" aria-pressed={nothing} onClick={()=>chooseUI(true)}>Nothing</button>
+          </div>
+          {nothing && <label><input type="checkbox" checked={dense} onChange={e=>{
+            setDense(e.target.checked);
+            try {localStorage.setItem("bqqt-dense",e.target.checked?"1":"0")}catch{}
+          }}/> Baris rapat</label>}
+        </section>
+  );
   return (
-    <div className="app-shell">
+    <>
+    {covered && <div className="privacy-screen" role="dialog" aria-modal="true" aria-label="Privasi">
+      <strong>BQQT</strong><span>Layar disembunyikan</span>
+      <button type="button" autoFocus onClick={()=>setCovered(false)}>Tampilkan dashboard</button>
+    </div>}
+    <div className="app-shell" data-ui={nothing?"nothing":"classic"} data-dense={dense} inert={covered}>
       <aside className="sidebar">
         <div className="brand-row">
           <div className="brand-mark">B</div>
@@ -417,6 +458,7 @@ export default function Home() {
         <nav className="nav-list">
           <span className="nav-caption">WORKSPACE</span>
           {nav.map((item) => <button key={item.id} className={view === item.id ? "active" : ""} onClick={() => setView(item.id)}><Icon name={item.icon} /><span>{item.label}</span></button>)}
+          {stockDemo && <button className={view==="stock"?"active":""} onClick={()=>setView("stock")}><Icon name="layers"/><span>Ready Stock</span></button>}
           <span className="nav-caption nav-gap">SYSTEM</span>
           <button className={view === "activity" ? "active" : ""} onClick={() => setView("activity")}><Icon name="activity" /><span>Aktivitas</span></button>
           <button className={view === "settings" ? "active" : ""} onClick={() => openSettings("overview")}><Icon name="settings" /><span>Pengaturan</span></button>
@@ -430,22 +472,41 @@ export default function Home() {
       <main className="main-area">
         <header className="topbar">
           <div className="topbar-left"><span className="crumb">PERSONAL BQQT / <b>PO CONTROL</b></span></div>
-          <div className="top-actions"><button className="icon-button theme-toggle" onClick={toggleTheme} aria-label={theme === "dark" ? "Aktifkan mode terang" : "Aktifkan mode gelap"} title={theme === "dark" ? "Mode terang" : "Mode gelap"}><Icon name={theme === "dark" ? "sun" : "moon"}/></button><NotificationButton flash={flash}/><button className="button ghost" onClick={() => refresh(true)} disabled={busy}><Icon name="sync" />{busy ? "Syncing…" : "Sync"}</button><button className="button primary contextual-create" onClick={primaryAction}><Icon name="plus" />{primaryLabel}</button></div>
+          <div className="top-actions"><button className="icon-button theme-toggle" onClick={toggleTheme} aria-label={theme === "dark" ? "Aktifkan mode terang" : "Aktifkan mode gelap"} title={theme === "dark" ? "Mode terang" : "Mode gelap"}><Icon name={theme === "dark" ? "sun" : "moon"}/></button><NotificationButton flash={flash}/><button className="button ghost" onClick={() => refresh(true)} disabled={busy}><Icon name="sync" />{busy ? "Syncing…" : "Sync"}</button>{view!=="stock" && <button className="button primary contextual-create" onClick={primaryAction}><Icon name="plus" />{primaryLabel}</button>}</div>
         </header>
 
         {notice && <div className="toast"><Icon name="check" />{notice}</div>}
         <div className="page-wrap">
+          {nothing && view!=="settings" && <div className="os-toolbar">
+            <span className="os-brand">BQQT</span>
+            <span className="os-state">{snapshot?.mode==="live"?"LIVE":"DEMO"}</span>
+            <button type="button" onClick={()=>setCovered(true)}>Privasi</button>
+            <button type="button" onClick={()=>setShowAppearance(true)}>Tampilan</button>
+          </div>}
           {!snapshot ? loadError ? <LoadFailure message={loadError} retry={() => refresh(true)}/> : <DashboardSkeleton /> : <>
-            {view === "overview" && <Overview data={snapshot} syncing={busy} onSync={() => refresh(true)} onNavigate={(target) => target === "generate" ? setGenerateOpen(true) : setView(target)} />}
+            {view === "overview" && nothing && <div className="bi-tabs" role="group" aria-label="Mode ringkasan">
+              <button aria-pressed={!insights} onClick={()=>setInsights(false)}>Focus</button>
+              <button aria-pressed={insights} onClick={()=>setInsights(true)}>Insights</button>
+              <span>Batch {snapshot.activeBatch}</span>
+            </div>}
+            {view === "overview" && nothing && insights && <Insights key={snapshot.activeBatch} data={snapshot}/>}
+            {view === "overview" && !(nothing && insights) && <Overview data={snapshot} syncing={busy} onSync={() => refresh(true)} onNavigate={(target) => target === "generate" ? setGenerateOpen(true) : setView(target)} />}
             {view === "batches" && <Batches data={snapshot} setData={setSnapshot} flash={flash} />}
             {view === "orders" && <Orders data={snapshot} setData={setSnapshot} flash={flash} archiveLoading={ordersArchiveLoading} archiveError={ordersArchiveError} retryArchive={loadOrdersArchive} createToken={pendingCreate?.type === "order" ? pendingCreate.token : 0} onCreateHandled={() => setPendingCreate(null)} />}
             {view === "finance" && (financeArchiveLoaded ? <Finance data={snapshot} setData={setSnapshot} flash={flash} createToken={pendingCreate?.type === "finance" ? pendingCreate.token : 0} onCreateHandled={() => setPendingCreate(null)} /> : <DeferredPage title="Memuat keuangan…" error={financeArchiveError} loading={financeArchiveLoading} retry={loadFinanceArchive}/>)}
+            {stockDemo && view==="stock" && <ReadyStock create={stockCreate} openCreate={()=>setStockCreate(true)} closeCreate={()=>setStockCreate(false)}/>}
             {view === "activity" && <ActivityLog data={snapshot} />}
             {view === "menu" && <MobileMenu data={snapshot} theme={theme} syncing={busy} flash={flash} onNavigate={setView} onSettings={() => openSettings("menu")} onSync={() => refresh(true)} onToggleTheme={toggleTheme} onLogout={logout}/>} 
           </>}
         </div>
+        {showAppearance && <div className="modal-backdrop file-modal-backdrop" onMouseDown={()=>setShowAppearance(false)}>
+          <section className="appearance-modal" role="dialog" aria-modal="true" aria-label="Tampilan" onMouseDown={e=>e.stopPropagation()}>
+            {interfacePicker}
+            <button type="button" className="button primary" autoFocus onClick={()=>setShowAppearance(false)}>Selesai</button>
+          </section>
+        </div>}
         {snapshot && generateOpen && <div className="modal-backdrop file-modal-backdrop" onMouseDown={() => setGenerateOpen(false)}><section className="drawer batch-generator-modal" onMouseDown={(event) => event.stopPropagation()}><div className="drawer-head modal-only-head"><div><span className="kicker">INPUT POPUP</span><h2>Generate batch baru</h2></div><button type="button" className="icon-button" onClick={() => setGenerateOpen(false)}><Icon name="close"/></button></div><GenerateBatch data={snapshot} setData={setSnapshot} navigate={(target) => { setGenerateOpen(false); setView(target); }} flash={flash}/></section></div>}
-        {snapshot && view === "settings" && <div className="modal-backdrop file-modal-backdrop" onMouseDown={() => setView(settingsReturnView)}><section className="drawer settings-modal" onMouseDown={(event) => event.stopPropagation()}><div className="drawer-head modal-only-head"><div><span className="kicker">INPUT POPUP</span><h2>Pengaturan koneksi Google</h2></div><button type="button" className="icon-button" onClick={() => setView(settingsReturnView)}><Icon name="close"/></button></div><Settings data={snapshot} refresh={refresh} flash={flash}/></section></div>}
+        {snapshot && view === "settings" && <div className="modal-backdrop file-modal-backdrop" onMouseDown={() => setView(settingsReturnView)}><section className="drawer settings-modal" onMouseDown={(event) => event.stopPropagation()}><div className="drawer-head modal-only-head"><div><span className="kicker">INPUT POPUP</span><h2>Pengaturan</h2></div><button type="button" className="icon-button" onClick={() => setView(settingsReturnView)}><Icon name="close"/></button></div>{interfacePicker}<Settings data={snapshot} refresh={refresh} flash={flash}/></section></div>}
         {quickCreateOpen && <div className="modal-backdrop quick-create-backdrop" onMouseDown={() => setQuickCreateOpen(false)}><section className="drawer quick-create-sheet" onMouseDown={(event) => event.stopPropagation()}><div className="drawer-head"><div><span className="kicker">AKSI CEPAT</span><h2>Tambah baru</h2></div><button type="button" className="icon-button" onClick={() => setQuickCreateOpen(false)}><Icon name="close"/></button></div><div className="quick-create-grid"><button onClick={() => runCreate("order")}><span className="shortcut-icon cyan"><Icon name="orders" size={24}/></span><b>Order</b><small>Input buyer manual</small></button><button onClick={() => runCreate("finance")}><span className="shortcut-icon green"><Icon name="money" size={24}/></span><b>Transaksi</b><small>Catat keuangan</small></button><button onClick={() => runCreate("batch")}><span className="shortcut-icon violet"><Icon name="layers" size={24}/></span><b>Batch</b><small>Buat batch PO</small></button></div></section></div>}
       </main>
       <nav className="mobile-bottom-nav mobile-only" aria-label="Navigasi utama">
@@ -453,9 +514,10 @@ export default function Home() {
         <button className={view === "orders" ? "active" : ""} onClick={() => setView("orders")}><Icon name="orders"/><span>Order</span></button>
         <button className="bottom-create" onClick={primaryAction} aria-label={`Tambah ${primaryLabel}`}><span><Icon name="plus" size={24}/></span><b>{primaryLabel}</b></button>
         <button className={view === "finance" ? "active" : ""} onClick={() => setView("finance")}><Icon name="money"/><span>Keuangan</span></button>
-        <button className={view === "menu" || view === "activity" || view === "settings" ? "active" : ""} onClick={() => setView("menu")}><Icon name="menu"/><span>Menu</span></button>
+        <button className={view === "menu" || view === "stock" || view === "activity" || view === "settings" ? "active" : ""} onClick={() => setView("menu")}><Icon name="menu"/><span>Menu</span></button>
       </nav>
     </div>
+    </>
   );
 }
 
@@ -466,6 +528,7 @@ function MobileMenu({ data, theme, syncing, flash, onNavigate, onSettings, onSyn
     <div className="mobile-menu-status"><span className={`status-dot ${data.mode === "live" ? "live" : "demo"}`}/><div><b>{data.mode === "live" ? "Master connected" : "Demo mode"}</b><small>{data.mode === "live" ? "Data operasional terhubung" : "Belum terhubung ke Master"}</small></div></div>
     <div className="mobile-menu-grid">
       <button onClick={() => onNavigate("batches")}><span className="shortcut-icon violet"><Icon name="layers"/></span><b>Batch PO</b><small>Semua batch</small></button>
+      {stockDemo && <button onClick={()=>onNavigate("stock")}><span className="shortcut-icon blue"><Icon name="layers"/></span><b>Ready Stock</b><small>Stok lokal</small></button>}
       <button onClick={() => onNavigate("activity")}><span className="shortcut-icon blue"><Icon name="activity"/></span><b>Aktivitas</b><small>Log sistem</small></button>
       <button onClick={onSettings}><span className="shortcut-icon orange"><Icon name="settings"/></span><b>Pengaturan</b><small>Koneksi Google</small></button>
       <button onClick={onSync} disabled={syncing}><span className="shortcut-icon mint"><Icon name="sync"/></span><b>{syncing ? "Syncing…" : "Sinkronkan"}</b><small>Ambil data baru</small></button>
@@ -776,7 +839,7 @@ function Orders({ data, setData, flash, archiveLoading, archiveError, retryArchi
     finally { setDownloading(false); }
   }
   return <>
-    <PageTitle kicker="ORDER & SHIPMENT" title={`Semua order: ${allOrders.length} order.`} copy="" actions={<><a className="button outline" href={`/api/reports?type=orders&batch=${data.activeBatch}`}><Icon name="download"/>Recap Batch {data.activeBatch}</a><button className="button outline" disabled={!checked.length || downloading} onClick={() => downloadLabels(checked)}><Icon name="download"/>{downloading ? "Menyiapkan…" : `Download terpilih (${checked.length})`}</button><button className="button outline" disabled={!labelOrders.length || downloading} onClick={() => downloadLabels(labelOrders.map((order) => order.id))}><Icon name="download"/>Label Batch {data.activeBatch}</button><button className="button primary" onClick={createManual}><Icon name="plus"/>Input manual</button></>}/>
+    <PageTitle kicker="ORDER & SHIPMENT" title={`Order · ${allOrders.length}`} copy="" actions={<><a className="button outline" href={`/api/reports?type=orders&batch=${data.activeBatch}`}><Icon name="download"/>Recap Batch {data.activeBatch}</a><button className="button outline" disabled={!checked.length || downloading} onClick={() => downloadLabels(checked)}><Icon name="download"/>{downloading ? "Menyiapkan…" : `Download terpilih (${checked.length})`}</button><button className="button outline" disabled={!labelOrders.length || downloading} onClick={() => downloadLabels(labelOrders.map((order) => order.id))}><Icon name="download"/>Label Batch {data.activeBatch}</button><button className="button primary" onClick={createManual}><Icon name="plus"/>Input manual</button></>}/>
     {(archiveLoading || archiveError) && <div className={`archive-status ${archiveError ? "error" : ""}`}>{archiveLoading ? <><span className="loading-ring"/>Memuat arsip Batch 1–3…</> : <><span>!</span>{archiveError}<button onClick={retryArchive}>Coba lagi</button></>}</div>}
     <section className="panel order-filter-panel"><div className="table-toolbar"><div className="search-box"><Icon name="search"/><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Cari nama, artikel, batch, note…"/></div><div className="segmented"><button className={source === "ALL" ? "active" : ""} onClick={() => setSource("ALL")}>Semua</button><button className={source === "FORM" ? "active" : ""} onClick={() => setSource("FORM")}>Form</button><button className={source === "MANUAL" ? "active" : ""} onClick={() => setSource("MANUAL")}>Manual</button></div><label className="select-visible"><input type="checkbox" checked={allFilteredChecked} onChange={toggleAllFiltered}/>Pilih label terlihat</label></div></section>
     <div className="order-batch-stack">{groups.map((group) => <OrderBatchTable key={group.key} group={group} checked={checked} paidBusy={shippingPaidBusy} onToggle={toggleOne} onToggleGroup={toggleGroup} onShippingPaid={toggleShippingPaid} onPreview={(order, kind) => setPreview({ order, kind })} onEdit={setSelected}/>)}</div>
